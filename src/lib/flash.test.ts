@@ -28,10 +28,11 @@ describe("flashFor", () => {
 
   it("expired and unknown link errors", () => {
     expect(flashFor("/settings", q("verified=1&error=TOKEN_EXPIRED"))?.message).toMatch(/expired/);
-    expect(flashFor("/settings", q("verified=1&error=SOMETHING_NEW"))).toMatchObject({
-      kind: "error",
-      message: LINK_ERROR_FALLBACK,
-    });
+    for (const code of ["SOMETHING_NEW", "__proto__"])
+      expect(flashFor("/settings", q(`verified=1&error=${code}`))).toMatchObject({
+        kind: "error",
+        message: LINK_ERROR_FALLBACK,
+      });
   });
 
   it("password changed and login notices", () => {

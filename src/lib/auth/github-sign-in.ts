@@ -27,5 +27,7 @@ const MESSAGES: Record<string, string> = {
 /** What /login says for the `error` code the callback came back with; null without one. */
 export function githubSignInError(code: string | undefined): string | null {
   if (!code) return null;
-  return MESSAGES[code] ?? "GitHub sign-in did not work. Try again, or use your email.";
+  // The code comes from the address bar: `__proto__` must not find anything.
+  if (Object.hasOwn(MESSAGES, code)) return MESSAGES[code];
+  return "GitHub sign-in did not work. Try again, or use your email.";
 }

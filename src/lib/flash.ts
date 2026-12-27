@@ -42,7 +42,10 @@ const RULES: Rule[] = [
     with: ["error"],
     flash: (params) => {
       const error = params.get("error");
-      if (error) return { kind: "error", message: LINK_ERRORS[error] ?? LINK_ERROR_FALLBACK };
+      if (error) {
+        const known = Object.hasOwn(LINK_ERRORS, error);
+        return { kind: "error", message: known ? LINK_ERRORS[error] : LINK_ERROR_FALLBACK };
+      }
       return { kind: "ok", message: "Your email address is verified." };
     },
   },

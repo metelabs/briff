@@ -14,6 +14,7 @@ describe("githubSignIn", () => {
   it("words the callback's error, never repeating it", () => {
     expect(githubSignInError(undefined)).toBeNull();
     expect(githubSignInError("account_not_linked")).toMatch(/already exists/);
-    expect(githubSignInError("<b>x</b>")).toMatch(/did not work/);
+    for (const code of ["<b>x</b>", "__proto__", "constructor"])
+      expect(githubSignInError(code)).toMatch(/did not work/);
   });
 });
