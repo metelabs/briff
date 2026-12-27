@@ -321,8 +321,6 @@ export interface TransitivePackageGroup {
   severity: string | null;
   /** Most severe first. */
   osvIds: string[];
-  /** One of them is known to be exploited. */
-  exploited?: boolean;
   repos: { name: string; installedVersion: string; back?: boolean }[];
 }
 
@@ -330,7 +328,7 @@ export interface TransitivePackageGroup {
  * Advisories with at least one direct repo stay one group each (they get a fix);
  * transitive-only ones are merged per package, since the fix is an update of whatever
  * pulls the package in, which the dependency rows do not record. A malicious release keeps its own
- * block however it got in: it ran on install.
+ * block however it got in: it ran on install. So does an exploited advisory, which comes first.
  */
 export function splitTransitive(groups: AlertGroup[]): {
   direct: AlertGroup[];
@@ -339,7 +337,7 @@ export function splitTransitive(groups: AlertGroup[]): {
   const direct: AlertGroup[] = [];
   const byPackage = new Map<string, AlertGroup[]>();
   for (const g of groups) {
-    if (g.malware || g.repos.some((r) => r.direct)) direct.push(g);
+    if (g.malware || g.exploited || g.repos.some((r) => r.direct)) direct.push(g);
     else byPackage.set(g.packageName, [...(byPackage.get(g.packageName) ?? []), g]);
   }
   const transitive = [...byPackage.entries()].map(([packageName, list]) => {
@@ -358,7 +356,6 @@ export function splitTransitive(groups: AlertGroup[]): {
       packageName,
       severity: sorted[0].severity,
       osvIds: sorted.map((g) => g.osvId),
-      ...(sorted.some((g) => g.exploited) && { exploited: true }),
       repos: [...repos.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, installedVersion]) => ({
@@ -370,7 +367,6 @@ export function splitTransitive(groups: AlertGroup[]): {
   });
   transitive.sort(
     (a, b) =>
-      Number(b.exploited ?? false) - Number(a.exploited ?? false) ||
       severityRank(b.severity) - severityRank(a.severity) ||
       a.packageName.localeCompare(b.packageName)
   );

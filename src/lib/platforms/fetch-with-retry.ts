@@ -62,6 +62,29 @@ export async function fetchWithRetry(
   throw lastError ?? new Error("fetchWithRetry: exhausted retries");
 }
 
+/** fetchWithRetry's timeout ends with the headers; a body that stalls after them needs its own. */
+const BODY_TIMEOUT_MS = 30_000;
+
+async function jsonBody(label: string, res: Response, timeoutMs: number): Promise<unknown> {
+  if (!res.body) return res.json();
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, timeoutMs);
+  try {
+    let text = "";
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read())
+      text += decoder.decode(chunk.value, { stream: true });
+    if (timedOut) throw new Error(`${label}: body timed out`);
+    return JSON.parse(text + decoder.decode());
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /**
  * fetchWithRetry + JSON parse + Zod safeParse, all in one. Throws on non-OK
  * status or parse failure with a label that identifies the source — callers
@@ -77,7 +100,9 @@ export async function fetchJson<T>(
   const res = await fetchWithRetry(input, options);
   if (!res.ok) throw new Error(`${label}: HTTP ${res.status}`);
 
-  const parsed = schema.safeParse(await res.json());
+  const parsed = schema.safeParse(
+    await jsonBody(label, res, Math.max(options.timeoutMs ?? 0, BODY_TIMEOUT_MS))
+  );
   if (!parsed.success) throw new Error(`${label}: invalid response shape`);
   return parsed.data;
 }

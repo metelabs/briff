@@ -354,7 +354,7 @@ export function alertGroupsOf(
         packageName,
         ...(g.ecosystem && g.ecosystem !== "npm" ? { ecosystem: g.ecosystem } : {}),
         direct: direct.length > 0,
-        severities: [...severities.entries()],
+        severities: [...severities.entries()].sort(([a], [b]) => severityRank(b) - severityRank(a)),
         advisories: advisories.map(({ osvId, severity, summary, aliases, exploited: used }) => ({
           osvId,
           severity,

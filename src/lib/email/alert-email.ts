@@ -117,7 +117,7 @@ ${meta(g.malware ? t.todo : t.fixed, fixText(g))}
 ${transitive
   .map(
     (g) => `<div class="b-line" style="padding:14px 0;border-top:1px solid ${C.border};">
-<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:14px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${tag(t.transitive, "wait")} ${severityHtml(g)}${g.osvIds.length > 1 ? ` <span class="b-muted" style="font-size:12px;color:${C.muted};">· ${esc(t.advisories(g.osvIds.length))}</span>` : ""}</div>
+<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:14px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${tag(t.transitive, "wait")} ${tag(severityLabel(g.severity), "sec")}${g.osvIds.length > 1 ? ` <span class="b-muted" style="font-size:12px;color:${C.muted};">· ${esc(t.advisories(g.osvIds.length))}</span>` : ""}</div>
 ${meta(t.repos, transitiveRepos(g))}
 <div style="font-size:13px;margin:6px 0 0;font-family:${MONO};">${g.osvIds.map((id) => link(osvLink(id), id)).join(" · ")}</div>
 </div>`
@@ -177,7 +177,7 @@ ${firstScanHtml}`,
           t.alert_transitive_note,
           "",
           ...transitive.flatMap((g) => [
-            `* ${g.packageName} · ${t.transitive} · ${severityText(g)}${g.osvIds.length > 1 ? ` · ${t.advisories(g.osvIds.length)}` : ""}`,
+            `* ${g.packageName} · ${t.transitive} · ${severityLabel(g.severity)}${g.osvIds.length > 1 ? ` · ${t.advisories(g.osvIds.length)}` : ""}`,
             `  ${t.repos}: ${transitiveRepos(g)}`,
             ...g.osvIds.map((id) => `  ${osvLink(id)}`),
             "",

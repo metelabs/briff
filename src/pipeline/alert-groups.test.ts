@@ -73,6 +73,7 @@ describe("alertGroupsOf", () => {
       ["axios", 1],
       ["next", undefined],
     ]);
+    expect(groups[0].severities.map(([label]) => label)).toEqual(["HIGH", "LOW"]);
     expect(groups[0].advisories.map((a) => [a.osvId, a.exploited])).toEqual([
       ["GHSA-9", true],
       ["GHSA-1", undefined],

@@ -332,8 +332,10 @@ describe("alert emails", () => {
     expect(subject).toContain("security: used-one");
     expect(text).toContain("* used-one · EXPLOITED IN ATTACKS · MODERATE");
     expect(text).toContain("* critical-one · CRITICAL");
-    expect(text).toContain("* deep-used · transitive · EXPLOITED IN ATTACKS · LOW");
-    expect(text.indexOf("deep-used")).toBeLessThan(text.indexOf("deep-critical"));
+    expect(text).toContain("* deep-used · EXPLOITED IN ATTACKS · LOW");
+    // Before every other one, though only other packages pull it in.
+    expect(text.indexOf("deep-used")).toBeLessThan(text.indexOf("critical-one"));
+    expect(text).toContain("garden (1.0.0, transitive)");
     expect(html.match(/EXPLOITED IN ATTACKS/g)).toHaveLength(2);
   });
 
