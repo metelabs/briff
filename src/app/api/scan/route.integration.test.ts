@@ -106,6 +106,7 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
     const scans = await securityScans();
     expect(scans).toHaveLength(1);
     expect(scans[0].runAfter.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(true);
     await db.job.deleteMany({ where: { dedupeKey: scanFollowUpKey(orgId) } });
   });
 
