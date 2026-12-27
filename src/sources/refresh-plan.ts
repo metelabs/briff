@@ -85,6 +85,9 @@ export async function packagesToRefresh(
     });
     if (rows.length > 0) waiting.push(rows.map((r) => r.package));
   }
-  const unknown = takeInTurns(waiting, limit - Math.min(known.length, knownShare));
+  // Another org goes first every hour: with more orgs waiting than places, the order decides.
+  const first = Math.floor(now.getTime() / 3_600_000) % Math.max(1, waiting.length);
+  const turns = [...waiting.slice(first), ...waiting.slice(0, first)];
+  const unknown = takeInTurns(turns, limit - Math.min(known.length, knownShare));
   return [...unknown, ...known.slice(0, limit - unknown.length)];
 }

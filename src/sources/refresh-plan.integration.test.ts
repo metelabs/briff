@@ -92,6 +92,16 @@ describe.skipIf(!url)("packagesToRefresh against Postgres", () => {
   });
 
   it("puts a small org's new package among the first, however many another org has", async () => {
-    expect((await mine()).indexOf("new")).toBeLessThan(2);
+    expect((await mine()).indexOf("new")).toBeLessThan((await db.org.count()) + 1);
+  });
+
+  it("lets another org go first in the next hour", async () => {
+    const firsts = new Set<string>();
+    for (let hour = 0; hour < 48; hour++) {
+      const at = new Date(now.getTime() + hour * 3_600_000);
+      const [first] = await packagesToRefresh(db, at, 1, 0);
+      firsts.add(first.name);
+    }
+    expect(firsts.size).toBeGreaterThan(1);
   });
 });
