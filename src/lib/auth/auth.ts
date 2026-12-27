@@ -11,13 +11,14 @@ import { log } from "@/lib/log";
 import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
-import { githubSignIn } from "./github-sign-in";
+import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
 import {
   accountSignInAllowed,
   authAttemptAllowed,
   authRateLimitRules,
   isLimitedAuthPath,
+  signupAllowed,
 } from "./signup-limit";
 
 /** Where Better Auth sends the browser after an email link; relative to BETTER_AUTH_URL. */
@@ -108,10 +109,24 @@ function createAuth() {
         create: {
           // The first account can always bootstrap a closed instance, and an invite is
           // always a way in.
-          before: async (user) => {
+          before: async (user, ctx) => {
             if (inviteSignupFor(user.email)) return { data: user };
             if (!getEnv().ALLOW_SIGNUP && (await db.user.count()) > 0) {
-              throw new APIError("FORBIDDEN", { message: "Sign-up is disabled." });
+              // The GitHub callback redirects with the code; without one it answers with raw JSON.
+              throw new APIError("FORBIDDEN", {
+                code: SIGNUP_CLOSED,
+                message: "Sign-up is disabled.",
+              });
+            }
+            // /sign-up/email was counted in the before-hook; a new GitHub user is known only here.
+            if (
+              ctx?.path.startsWith("/callback/") &&
+              !signupAllowed(ctx.headers?.get("x-real-ip"))
+            ) {
+              throw new APIError("TOO_MANY_REQUESTS", {
+                code: SIGNUP_LIMITED,
+                message: "Too many sign-up attempts. Try again in one hour.",
+              });
             }
             return { data: user };
           },

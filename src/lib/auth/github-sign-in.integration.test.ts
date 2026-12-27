@@ -4,6 +4,8 @@ import { getDb } from "@/lib/db/client";
 import { resetEnvCache } from "@/lib/env";
 
 import { getAuth } from "./auth";
+import { githubSignInError } from "./github-sign-in";
+import { AUTH_LIMITS, signupAllowed } from "./signup-limit";
 
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => null,
@@ -61,7 +63,7 @@ describe.skipIf(!url)("GitHub sign-in", () => {
   });
 
   /** The whole round trip as the browser makes it; where it ends and what it is signed in as. */
-  async function signIn(user: Partial<typeof githubUser>) {
+  async function signIn(user: Partial<typeof githubUser>, ip = `192.0.2.${++attempt}`) {
     githubUser = { ...githubUser, ...user };
     const start = await getAuth().handler(
       new Request(`${BASE}/api/auth/sign-in/social`, {
@@ -69,7 +71,7 @@ describe.skipIf(!url)("GitHub sign-in", () => {
         headers: {
           "Content-Type": "application/json",
           Origin: BASE,
-          "x-real-ip": `192.0.2.${++attempt}`,
+          "x-real-ip": ip,
         },
         body: JSON.stringify({ provider: "github", callbackURL: "/", errorCallbackURL: "/login" }),
       })
@@ -82,7 +84,7 @@ describe.skipIf(!url)("GitHub sign-in", () => {
       .join("; ");
     const back = await getAuth().handler(
       new Request(`${BASE}/api/auth/callback/github?code=c&state=${state}`, {
-        headers: { Cookie: cookie },
+        headers: { Cookie: cookie, "x-real-ip": ip },
       })
     );
     const signedIn = back.headers.getSetCookie().some((c) => /session_token=[^;]/.test(c));
@@ -127,5 +129,33 @@ describe.skipIf(!url)("GitHub sign-in", () => {
     await db().user.update({ where: { email }, data: { emailVerified: true } });
     expect((await signIn({ id: 13, email, verified: false })).signedIn).toBe(false);
     expect((await account(email))?.accounts).toHaveLength(1);
+  });
+
+  it("does not open an account on a closed instance, and says so", async () => {
+    vi.stubEnv("ALLOW_SIGNUP", "false");
+    resetEnvCache();
+    try {
+      const email = emailOf("closed");
+      const refused = await signIn({ id: 14, email, verified: true });
+      expect(refused.signedIn).toBe(false);
+      const { pathname, searchParams } = new URL(refused.location, BASE);
+      expect(pathname).toBe("/login");
+      expect(githubSignInError(searchParams.get("error") ?? undefined)).toMatch(/closed/);
+      expect(await account(email)).toBeNull();
+    } finally {
+      vi.stubEnv("ALLOW_SIGNUP", "true");
+      resetEnvCache();
+    }
+  });
+
+  it("counts new accounts per address like email sign-ups, not returning users", async () => {
+    const from = "198.51.100.7";
+    for (let n = 0; n < AUTH_LIMITS["/sign-up/email"]; n++) expect(signupAllowed(from)).toBe(true);
+    const email = emailOf("sixth");
+    const refused = await signIn({ id: 15, email }, from);
+    expect(refused.signedIn).toBe(false);
+    expect(refused.location).toContain("/login?error=signup_limited");
+    expect(await account(email)).toBeNull();
+    expect((await signIn({ id: 11, email: emailOf("new") }, from)).signedIn).toBe(true);
   });
 });

@@ -55,6 +55,10 @@ export const PRIVACY: LegalDoc = {
             password hash (never the password itself).
           </li>
           <li>
+            <b>GitHub sign-in, if you use it:</b> your GitHub user id, name, email address and the
+            address of your avatar. The access token GitHub issues is not stored.
+          </li>
+          <li>
             <b>Organisation:</b> its name, members and roles, streams, the interest profile text and
             your feedback on bulletin items.
           </li>

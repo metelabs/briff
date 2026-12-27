@@ -8,7 +8,15 @@ export function githubSignIn(
   return env.GITHUB_SIGN_IN && clientId && clientSecret ? { clientId, clientSecret } : null;
 }
 
+/** The error code of a sign-up on a closed instance. */
+export const SIGNUP_CLOSED = "signup_closed";
+/** The error code of one address opening too many accounts. */
+export const SIGNUP_LIMITED = "signup_limited";
+
 const MESSAGES: Record<string, string> = {
+  [SIGNUP_CLOSED]:
+    "Sign-ups are closed on this instance. To get an account, ask the operator who runs it.",
+  [SIGNUP_LIMITED]: "Too many sign-up attempts. Try again in one hour.",
   account_not_linked:
     "An account with this email address already exists. Sign in with your password, verify the address under Settings, then use GitHub.",
   email_not_found:
