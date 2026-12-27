@@ -107,6 +107,12 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
     expect(scans).toHaveLength(1);
     expect(scans[0].runAfter.getTime()).toBeLessThanOrEqual(Date.now());
     expect(await orgSecurityScanInFlight(db, orgId)).toBe(true);
+    // So does one that failed and waits for its retry.
+    await db.job.updateMany({
+      where: { dedupeKey: scanSecurityScanKey(orgId) },
+      data: { attempts: 1, runAfter: new Date(Date.now() + 60_000) },
+    });
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(true);
     await db.job.deleteMany({ where: { dedupeKey: scanFollowUpKey(orgId) } });
   });
 

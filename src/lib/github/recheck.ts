@@ -54,7 +54,8 @@ export async function orgSecurityScanInFlight(db: PrismaClient, orgId: string): 
         {
           dedupeKey: scanSecurityScanKey(orgId),
           status: "pending",
-          runAfter: { lte: new Date() },
+          // A tried job waits for its retry, an untried one with a later start for its upload.
+          OR: [{ runAfter: { lte: new Date() } }, { attempts: { gt: 0 } }],
         },
       ],
     },
