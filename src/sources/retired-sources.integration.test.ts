@@ -2,6 +2,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { afterAll, describe, expect, it } from "vitest";
 
 import { PrismaClient } from "@/generated/prisma/client";
+import { withOrg } from "@/lib/db/with-org";
 
 import { syncCuratedSources } from "./catalog";
 import { CURATED_SOURCES, RETIRED_SOURCES } from "./curated";
@@ -13,9 +14,69 @@ describe.skipIf(!url)("feeds that went to every org", () => {
   const changelog = RETIRED_SOURCES.disabled[0];
   const feed = RETIRED_SOURCES.toolFeeds[0].url;
 
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const orgs: string[] = [];
+
   afterAll(async () => {
+    await db.org.deleteMany({ where: { id: { in: orgs } } });
     await db.source.deleteMany({ where: { url: { in: [changelog, feed] } } });
     await db.$disconnect();
+  });
+
+  it("hands a stored release to the org that picked the tool, and to no other", async () => {
+    const source = {
+      kind: "rss" as const,
+      name: "old",
+      keywords: ["always"],
+      enabled: true,
+      class: "news" as const,
+    };
+    const { id: sourceId } = await db.source.upsert({
+      where: { url: feed },
+      create: { url: feed, ...source },
+      update: source,
+    });
+    const item = await db.item.create({
+      data: {
+        sourceId,
+        title: "Dokploy v0.99.0",
+        url: `https://github.com/Dokploy/dokploy/releases/tag/${suffix}`,
+        contentHash: `retired-${suffix}`,
+        publishedAt: new Date(),
+      },
+    });
+    const { id: packageId } = await db.package.upsert({
+      where: { ecosystem_name: { ecosystem: "GitHub", name: "Dokploy/dokploy" } },
+      create: { ecosystem: "GitHub", name: "Dokploy/dokploy", releaseFeedUrl: feed },
+      update: { releaseFeedUrl: feed },
+    });
+    const match = { itemId: item.id, reason: "trait:always", score: 0.4, repoIds: [] };
+    const [picked, other] = await Promise.all(
+      ["picked", "other"].map(async (tag) => {
+        const { id } = await db.org.create({ data: { name: `retired-${tag}-${suffix}` } });
+        orgs.push(id);
+        await withOrg(db, id).itemMatch.create({ data: { orgId: id, ...match } });
+        return id;
+      })
+    );
+    const { id: repoId } = await withOrg(db, picked).repo.create({
+      data: { orgId: picked, name: "tools", source: "manual", included: true },
+    });
+    await withOrg(db, picked).dependency.create({
+      data: { orgId: picked, repoId, packageId, installedVersion: "*", direct: true },
+    });
+
+    await syncCuratedSources(db, new Map());
+    const read = (orgId: string) =>
+      withOrg(db, orgId).itemMatch.findFirstOrThrow({
+        where: { itemId: item.id },
+        select: { reason: true, repoIds: true },
+      });
+    expect(await read(picked)).toEqual({
+      reason: expect.stringMatching(/^release:/),
+      repoIds: [repoId],
+    });
+    expect(await read(other)).toEqual({ reason: "trait:always", repoIds: [] });
   });
 
   it("stops the changelog and keeps the release feed for whoever picked the tool", async () => {
