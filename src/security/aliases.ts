@@ -1,5 +1,5 @@
 import { severityRank } from "@/security/plan";
-import { toAdvisoryFields, type AdvisoryFields, type OsvVuln } from "@/sources/osv";
+import { isMalware, toAdvisoryFields, type AdvisoryFields, type OsvVuln } from "@/sources/osv";
 import { isEcosystem, normalizePackageName, type Ecosystem } from "@scan/ecosystems";
 
 // One vulnerability, one Advisory. OSV answers a package query with every database's entry
@@ -107,7 +107,9 @@ export function mergeAliasGroup(
   return {
     ...canonical,
     summary: canonical.summary ?? others.find((f) => f.summary)?.summary ?? null,
-    severity: canonical.severity ?? inherited ?? null,
+    severity: isMalware([canonical.osvId, ...aliases])
+      ? "CRITICAL"
+      : (canonical.severity ?? inherited ?? null),
     affected: withRanges.affected,
     fixedVersion: withRanges.fixedVersion,
     modifiedAt: modified.length > 0 ? new Date(Math.max(...modified)) : null,

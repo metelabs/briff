@@ -293,7 +293,7 @@ describe("alertGroupsOf with a malicious release", () => {
       wording
     );
     expect(g.fixes.map((f) => [f.repos, f.command, f.text])).toEqual([
-      [["acme/shop", "acme/tool"], null, "malicious release"],
+      [["acme/shop", "acme/tool"], null, "acme/shop, acme/tool: malicious release"],
       [["acme/api"], null, "no fix on the installed release line"],
     ]);
   });
@@ -309,7 +309,9 @@ describe("alertGroupsOf with a malicious release", () => {
       ],
       wording
     );
-    expect(g.fixes.map((f) => [f.repos, f.text])).toEqual([[["acme/shop"], "malicious release"]]);
+    expect(g.fixes.map((f) => [f.repos, f.text])).toEqual([
+      [["acme/shop"], "acme/shop: malicious release"],
+    ]);
   });
 });
 

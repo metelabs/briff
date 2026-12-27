@@ -297,7 +297,14 @@ export function alertGroupsOf(
       const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r) && clean(r)).sort();
       const fixes: AlertFixLine[] = [
         ...(malware.length > 0
-          ? [{ repos: malware, command: null, text: wording.malware, installs: [] }]
+          ? [
+              {
+                repos: malware,
+                command: null,
+                text: `${malware.join(", ")}: ${wording.malware}`,
+                installs: [],
+              },
+            ]
           : []),
         ...directFixes(
           packageName,
