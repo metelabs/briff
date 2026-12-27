@@ -8,7 +8,7 @@ import {
   touchJob,
   type ClaimedJob,
 } from "@/lib/jobs/queue";
-import { isJobType, type JobType } from "@/lib/jobs/types";
+import { isJobType, type JobLane, type JobType } from "@/lib/jobs/types";
 import type { Logger } from "@/lib/log";
 import { sendOpsAlert } from "@/lib/ops/alerts";
 import { captureException } from "@/lib/sentry";
@@ -120,19 +120,20 @@ export async function runJob(
   }
 }
 
-/** Claims and runs jobs until none are due. Returns how many ran. */
+/** Claims and runs jobs (of one lane when given) until none are due. Returns how many ran. */
 export async function drainQueue(
   db: PrismaClient,
   handlers: Record<JobType, JobHandler>,
   workerId: string,
   log: Logger,
   shouldStop: () => boolean = () => false,
-  touchHeartbeat?: () => Promise<void>
+  touchHeartbeat?: () => Promise<void>,
+  lane?: JobLane
 ): Promise<number> {
   let ran = 0;
   while (!shouldStop()) {
     await touchHeartbeat?.();
-    const job = await claimNextJob(db, workerId);
+    const job = await claimNextJob(db, workerId, lane);
     if (!job) break;
     await runJob(db, handlers, job, log, touchHeartbeat);
     ran++;

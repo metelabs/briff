@@ -4,7 +4,7 @@ import { getDb } from "@/lib/db/client";
 import { sealStoredTargets } from "@/lib/delivery-targets/store";
 import { getEnv } from "@/lib/env";
 import { enqueueJob, releaseStaleJobs } from "@/lib/jobs/queue";
-import { isJobType, type JobType } from "@/lib/jobs/types";
+import { isJobType, type JobLane, type JobType } from "@/lib/jobs/types";
 import { log as rootLog } from "@/lib/log";
 import { flushSentry, initSentry } from "@/lib/sentry";
 
@@ -55,11 +55,11 @@ async function main(): Promise<void> {
   }
 
   let stopping = false;
-  let wake: (() => void) | null = null;
+  const wake = new Set<() => void>();
   const stop = (signal: string) => {
-    log.info({ signal }, "worker: stopping after the current job");
+    log.info({ signal }, "worker: stopping after the current jobs");
     stopping = true;
-    wake?.();
+    for (const resolve of wake) resolve();
   };
   process.on("SIGTERM", () => stop("SIGTERM"));
   process.on("SIGINT", () => stop("SIGINT"));
@@ -72,28 +72,35 @@ async function main(): Promise<void> {
   log.info({ workerId, schedules: tasks.length }, "worker: started");
 
   let lastStaleCheck = 0;
-  while (!stopping) {
-    await heartbeat();
-    try {
-      if (Date.now() - lastStaleCheck > STALE_CHECK_INTERVAL_MS) {
-        const released = await releaseStaleJobs(db);
-        if (released > 0) log.warn({ released }, "worker: released stale jobs");
-        lastStaleCheck = Date.now();
+  const releaseStale = async () => {
+    if (Date.now() - lastStaleCheck <= STALE_CHECK_INTERVAL_MS) return;
+    const released = await releaseStaleJobs(db);
+    if (released > 0) log.warn({ released }, "worker: released stale jobs");
+    lastStaleCheck = Date.now();
+  };
+
+  const runLane = async (lane: JobLane): Promise<void> => {
+    while (!stopping) {
+      await heartbeat();
+      try {
+        if (lane === "main") await releaseStale();
+        await drainQueue(db, handlers, `${workerId}:${lane}`, log, () => stopping, heartbeat, lane);
+      } catch (err) {
+        log.error({ err, lane }, "worker: loop error");
       }
-      await drainQueue(db, handlers, workerId, log, () => stopping, heartbeat);
-    } catch (err) {
-      log.error({ err }, "worker: loop error");
+      if (stopping) break;
+      await new Promise<void>((resolve) => {
+        const done = () => {
+          clearTimeout(timer);
+          wake.delete(done);
+          resolve();
+        };
+        const timer = setTimeout(done, POLL_INTERVAL_MS);
+        wake.add(done);
+      });
     }
-    if (stopping) break;
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, POLL_INTERVAL_MS);
-      wake = () => {
-        clearTimeout(timer);
-        resolve();
-      };
-    });
-    wake = null;
-  }
+  };
+  await Promise.all([runLane("main"), runLane("model")]);
 
   clearInterval(heartbeatTimer);
   for (const task of tasks) await task.stop();

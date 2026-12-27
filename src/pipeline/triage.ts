@@ -132,6 +132,20 @@ export function isUrgentBucket(bucket: Bucket): bucket is UrgentItem["bucket"] {
   return bucket === "security";
 }
 
+/**
+ * When the collect-sources run still going began, if any. It matches its new items org by org, and an
+ * item triaged halfway would never reach the orgs matched after that; its own triage follows it.
+ * Read after the items: a run that added one of them is then either listed here or done matching.
+ */
+async function collectingSince(db: JobContext["db"]): Promise<Date | null> {
+  const run = await db.run.findFirst({
+    where: { jobType: "collect-sources", status: "running", job: { is: { status: "running" } } },
+    orderBy: { startedAt: "asc" },
+    select: { startedAt: true },
+  });
+  return run?.startedAt ?? null;
+}
+
 export function triageItems(ctx: JobContext): Promise<JobResult> {
   return triage(ctx);
 }
@@ -159,7 +173,7 @@ async function triage({ db, log, heartbeat }: JobContext, orgId?: string): Promi
   const now = new Date();
   const since = new Date(now.getTime() - TRIAGE_MAX_AGE_DAYS * 86_400_000);
 
-  const rows = await db.item.findMany({
+  const found = await db.item.findMany({
     where: {
       triage: null,
       matches: { some: orgId ? { orgId } : {} },
@@ -171,6 +185,7 @@ async function triage({ db, log, heartbeat }: JobContext, orgId?: string): Promi
       url: true,
       rawText: true,
       publishedAt: true,
+      createdAt: true,
       sourceId: true,
       source: { select: { name: true } },
       // System read across orgs: which repos pulled the item in, to skip excluded-only items.
@@ -179,6 +194,8 @@ async function triage({ db, log, heartbeat }: JobContext, orgId?: string): Promi
     orderBy: [{ publishedAt: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
     take: SCAN_LIMIT,
   });
+  const collecting = await collectingSince(db);
+  const rows = collecting ? found.filter((r) => r.createdAt < collecting) : found;
   const orgs = await db.org.findMany({ select: { id: true } });
   const included = new Set<string>();
   for (const org of orgs) {

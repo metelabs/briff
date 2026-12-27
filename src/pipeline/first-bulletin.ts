@@ -55,16 +55,34 @@ export async function firstBulletin(ctx: JobContext): Promise<JobResult> {
   const orgId = payload?.orgId;
   if (typeof orgId !== "string") throw new Error("first-bulletin: payload needs an orgId");
   if (!(await isWaiting(ctx.db, orgId))) return { counts: { skipped: 1 } };
+  // Held back past Monday by its scan, it would write and send that run's edition again.
+  const started = (ctx.attempt ?? 1) === 1;
+  if (started && (await withOrg(ctx.db, orgId).bulletin.count()) > 0) {
+    return { counts: { skipped: 1 } };
+  }
   const triage = await triageItemsOf(ctx, orgId);
   const failed = triage.counts?.batchErrors ?? 0;
   if (failed > 0 && (ctx.attempt ?? 1) < (ctx.maxAttempts ?? 1)) {
     throw new Error(`first-bulletin: ${failed} triage batches failed`);
   }
-  const edition = await writeBulletins(ctx, orgId);
+  const edition = await writeBulletins(ctx, orgId, await afterTriage(ctx.db, orgId));
   return {
     counts: { ...edition.counts, triaged: triage.counts?.triaged ?? 0 },
     tokens: mergeTokens(triage.tokens, edition.tokens),
   };
+}
+
+/**
+ * An edition covers what was triaged before its end. The rows written a moment ago can carry this very
+ * millisecond, or a later one from the database's clock.
+ */
+async function afterTriage(db: PrismaClient, orgId: string): Promise<Date> {
+  const latest = await db.itemTriage.findFirst({
+    where: { item: { matches: { some: { orgId } } } },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  });
+  return new Date(Math.max(Date.now(), (latest?.createdAt.getTime() ?? 0) + 1));
 }
 
 function mergeTokens(...parts: JobResult["tokens"][]): Record<string, number | boolean> {

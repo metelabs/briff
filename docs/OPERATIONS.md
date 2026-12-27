@@ -67,6 +67,9 @@ Point an uptime monitor at `/api/health` for the full check. The container healt
 `/api/health?probe=live` (database only, `{ "ok": true, "db": "ok" }`), so a stuck worker never
 gets the web container restarted.
 
+The worker runs jobs that wait for the model (triage, bulletins) beside all others, so a Message Batch that
+takes an hour does not delay scans and security emails. One worker container is enough.
+
 ## Job alerts
 
 The worker alerts the operators when

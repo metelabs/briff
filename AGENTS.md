@@ -417,7 +417,10 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`, `first-bulletin`,
   `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
-- Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
+- The bulletin run sends no mail itself: `deliverBulletin` moves the edition to `sent` and, in the same transaction,
+  queues one `member-mail` job per member (and the target jobs). Only the run that moves the status queues, so a second
+  worker or a rerun never mails an edition twice; `emailSentAt` is set by the first mail that goes out.
+- Other mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
   (12 attempts, about 6 h; `bulletin` names the edition: its email status follows, and a rewritten one is not sent) that resolves the address again, skips a member who left or unsubscribed,
@@ -622,6 +625,12 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   rows and the columns.
 - `enqueueJob` is idempotent per `dedupeKey` (default: the type) while a job is pending,
   guarded by a Postgres advisory lock. Claim uses `FOR UPDATE SKIP LOCKED`.
+- The worker process runs two lanes side by side, each one job at a time: `MODEL_JOB_TYPES` (`src/lib/jobs/types.ts`:
+  every type that waits for the model, up to an hour per Message Batch) and everything else. A new job type that
+  calls the LLM must be added there, or it holds up security alerts. weekly-bulletin is not claimed while the full security-scan
+  due by its time is pending or running (`claimNextJob`), as it reads that scan's alerts;
+  triage-items and first-bulletin are not claimed while a collect-sources runs, as it matches new items org by org. Jobs of different lanes overlap: shared rows need
+  `skipDuplicates`, a transaction or a lock.
 - Each attempt writes a `Run` (status, counts, tokens, error). Failures retry with backoff
   (30s doubling, cap 1h) until `maxAttempts`; jobs locked >30 min are released. Long waits
   heartbeat the lock: handlers get `ctx.heartbeat()` (moves `lockedAt` if this worker still holds

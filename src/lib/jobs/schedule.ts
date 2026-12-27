@@ -6,6 +6,8 @@ export interface ScheduleEntry {
   type: JobType;
   cron: string;
   payload?: Prisma.InputJsonObject;
+  /** Due this long after it is queued. */
+  delayMs?: number;
 }
 
 // All times UTC. 04:00 UTC is 07:00 in Türkiye. Plain data, so the web app (health, admin)
@@ -17,7 +19,9 @@ export const SCHEDULE: ScheduleEntry[] = [
   { type: "scan-check", cron: "20 3 * * *" },
   { type: "security-scan", cron: "0 */4 * * *" },
   { type: "base-image-scan", cron: "15 4 * * *" },
-  { type: "weekly-bulletin", cron: "0 4 * * 1" },
+  // The delay lets the 04:00 security scan get into the queue first; the bulletin then waits for it
+  // (claimNextJob).
+  { type: "weekly-bulletin", cron: "0 4 * * 1", delayMs: 30_000 },
   // Hourly: security sources every run, the others when their last fetch is ~6h old
   // (`due`, see isSourceDue in src/sources/collect.ts).
   { type: "collect-sources", cron: "0 * * * *", payload: { due: true } },

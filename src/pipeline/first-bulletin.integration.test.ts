@@ -17,6 +17,7 @@ vi.mock("@/lib/email/mailer", () => ({
 }));
 
 const { firstBulletin, scheduleFirstBulletin } = await import("./first-bulletin");
+const { triageItemsOf } = await import("./triage");
 
 const url = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
@@ -49,11 +50,13 @@ describe.skipIf(!url)("first edition after the first scan", () => {
       where: { dedupeKey: firstBulletinKey(orgId) },
       orderBy: { createdAt: "asc" },
     });
-  const run = () =>
+  const run = (attempt = 1) =>
     firstBulletin({
       db,
       log,
       payload: { orgId },
+      attempt,
+      maxAttempts: 5,
       heartbeat: async () => {},
     } as unknown as Parameters<typeof firstBulletin>[0]);
 
@@ -158,11 +161,16 @@ describe.skipIf(!url)("first edition after the first scan", () => {
 
     // Not before the org's first security scan is through, whose findings it names.
     await db.job.update({ where: { id: job.id }, data: { runAfter: new Date(0) } });
+    // A collect another test file left running would hold it back too.
+    await db.job.updateMany({
+      where: { type: "collect-sources", status: "running" },
+      data: { status: "succeeded" },
+    });
     const claimed = async () => {
       const ids: string[] = [];
-      for (let next = await claimNextJob(db, "w-first"); next;) {
+      for (let next = await claimNextJob(db, "w-first", "model"); next;) {
         ids.push(next.id);
-        next = await claimNextJob(db, "w-first");
+        next = await claimNextJob(db, "w-first", "model");
       }
       return ids;
     };
@@ -176,18 +184,42 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     }
     expect(await claimed()).toContain(job.id);
 
+    // A row stamped by a database clock running ahead still belongs to the edition.
+    const setTriagedAt = (createdAt: Date) =>
+      db.itemTriage.updateMany({ where: { item: { sourceId } }, data: { createdAt } });
+    await setTriagedAt(new Date(Date.now() + 5_000));
     expect((await run()).counts).toMatchObject({ orgs: 1, generated: 1 });
+    expect(await withOrg(db, orgId).bulletinItem.count()).toBe(1);
     const bulletins = await withOrg(db, orgId).bulletin.findMany({
       select: { items: { select: { itemId: true } } },
     });
     expect(bulletins).toHaveLength(1);
     expect(bulletins[0].items).toHaveLength(1);
     // A retry finds this week's edition unchanged.
-    expect((await run()).counts).toMatchObject({ generated: 0, unchanged: 1 });
+    expect((await run(2)).counts).toMatchObject({ generated: 0, unchanged: 1 });
+    // A job only starting now finds the week's edition written by the Monday run.
+    expect((await run()).counts).toEqual({ skipped: 1 });
 
     // An item the queued triage-items has not got to yet: the job triages it itself.
     await withOrg(db, orgId).bulletin.deleteMany({});
     await db.itemTriage.deleteMany({ where: { item: { sourceId } } });
+    // Not one a collect still running added, which is matched to some orgs only.
+    const collect = await db.job.create({
+      data: { type: "collect-sources", dedupeKey: `c-${suffix}`, payload: {}, status: "running" },
+    });
+    await db.run.create({
+      data: {
+        jobId: collect.id,
+        jobType: "collect-sources",
+        startedAt: new Date(Date.now() - DAY),
+      },
+    });
+    const context = { db, log, payload: {}, heartbeat: async () => {} } as unknown as Parameters<
+      typeof triageItemsOf
+    >[0];
+    expect((await triageItemsOf(context, orgId)).counts?.candidates).toBe(0);
+    await db.run.deleteMany({ where: { jobId: collect.id } });
+    await db.job.delete({ where: { id: collect.id } });
     expect((await run()).counts).toMatchObject({ generated: 1 });
     expect(await withOrg(db, orgId).bulletinItem.count()).toBe(1);
 

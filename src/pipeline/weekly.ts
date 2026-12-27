@@ -660,7 +660,8 @@ export function weeklyBulletin(ctx: JobContext): Promise<JobResult> {
 /** This week's editions of every org, or of one (`orgId`: its first, without the batch's wait). */
 export async function writeBulletins(
   { db, log, heartbeat }: JobContext,
-  orgId?: string
+  orgId?: string,
+  now: Date = new Date()
 ): Promise<JobResult> {
   const env = getEnv();
   const counts = {
@@ -679,8 +680,7 @@ export async function writeBulletins(
     synthesisRequests: 0,
     inputChars: 0,
     profilesRefreshed: 0,
-    emailsSent: 0,
-    emailsFailed: 0,
+    emailsQueued: 0,
     llmUnavailable: 0,
     withoutModel: 0,
     economyOrgs: 0,
@@ -696,7 +696,6 @@ export async function writeBulletins(
   const client = llm.ok ? llm.client : null;
   const batch = llm.ok && llm.batch && !orgId;
   const prompt = loadPrompt("synthesis");
-  const now = new Date();
   const ctx: SynthesisContext = {
     now,
     weekStart: weekStartOf(now),
@@ -715,6 +714,7 @@ export async function writeBulletins(
   });
   for (const org of orgs) {
     counts.orgs++;
+    await heartbeat();
     try {
       await prepareOrg(org.id);
     } catch (err) {
@@ -726,6 +726,8 @@ export async function writeBulletins(
   const { entries, batch: billedAsBatch } = await synthesise();
   let modelError: Error | null = null;
   for (const [index, entry] of entries.entries()) {
+    // Outside every catch: once another worker holds the job, this one stops between bulletins.
+    await heartbeat();
     const prepared = toSynthesise[index];
     const where = { orgId: prepared.orgId, streamId: prepared.stream.id };
     if (!entry.ok) {
@@ -760,6 +762,7 @@ export async function writeBulletins(
     await publish(prepared, entry.response);
   }
   for (const r of toRedeliver) {
+    await heartbeat();
     try {
       await deliver(r.orgId, r.bulletinId, log);
     } catch (err) {
@@ -874,8 +877,7 @@ export async function writeBulletins(
 
   async function deliver(orgId: string, bulletinId: string, logger: Logger): Promise<void> {
     const delivered = await deliverBulletin(db, orgId, bulletinId, logger);
-    counts.emailsSent += delivered.emailsSent;
-    counts.emailsFailed += delivered.emailsFailed;
+    counts.emailsQueued += delivered.emailsQueued;
   }
 
   async function prepareOrg(orgId: string): Promise<void> {

@@ -1,12 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { renderBulletinEmail } from "@/lib/email/bulletin-email";
 import { smtpConfig } from "@/lib/email/mailer";
-import {
-  mailMembers,
-  queueMemberMail,
-  retryTime,
-  type MemberMailRetry,
-} from "@/lib/email/member-mail";
+import { queueMemberMail, type MemberMailRetry } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { withOrg } from "@/lib/db/with-org";
 import { bulletinJobs, writeTargetJobs } from "@/lib/delivery-targets/deliver";
@@ -18,14 +13,14 @@ import type { Logger } from "@/lib/log";
 import { loadBulletinView } from "./bulletin-view";
 
 export interface DeliveryCounts {
-  emailsSent: number;
-  emailsFailed: number;
+  /** One member-mail job per member who gets the bulletin. */
+  emailsQueued: number;
   emailSkipped: number;
   /** Slack / webhook posts queued for this bulletin (once per target, ever). */
   targetsQueued: number;
 }
 
-/** Emails the bulletin to every org member, each with their own signed feedback links. */
+/** Queues the bulletin email of every org member, each with their own signed feedback links. */
 export async function deliverBulletin(
   db: PrismaClient,
   orgId: string,
@@ -34,8 +29,7 @@ export async function deliverBulletin(
 ): Promise<DeliveryCounts> {
   const env = getEnv();
   const counts: DeliveryCounts = {
-    emailsSent: 0,
-    emailsFailed: 0,
+    emailsQueued: 0,
     emailSkipped: 0,
     targetsQueued: 0,
   };
@@ -48,63 +42,47 @@ export async function deliverBulletin(
     where: { id: bulletinId },
     select: { inputHash: true },
   });
-  const smtp = smtpConfig();
-  let errors: string[] = [];
-  let retries: MemberMailRetry[] = [];
-  if (!smtp) {
-    counts.emailSkipped = recipients.length;
-    log.warn({ bulletinId }, "deliver: SMTP not configured, email skipped");
-  } else {
-    const mail = await mailMembers({
+  const smtp = smtpConfig() !== null;
+  if (!smtp) log.warn({ bulletinId }, "deliver: SMTP not configured, email skipped");
+  const mails = (smtp ? recipients : []).map((recipient): MemberMailRetry => {
+    const unsubscribe = unsubscribeUrls(env, { userId: recipient.userId, orgId });
+    return {
       orgId,
+      userId: recipient.userId,
       kind: "bulletin",
       bulletin: { id: bulletinId, inputHash },
-      recipients,
-      render: (recipient) => {
-        const unsubscribe = unsubscribeUrls(env, { userId: recipient.userId, orgId });
-        return {
-          ...renderBulletinEmail(view, {
-            baseUrl: env.BETTER_AUTH_URL,
-            token: signFeedbackToken(env.BETTER_AUTH_SECRET, bulletinId, recipient.userId),
-            unsubscribeUrl: unsubscribe.page,
-          }),
-          headers: unsubscribeHeaders(unsubscribe.oneClick),
-        };
+      mail: {
+        ...renderBulletinEmail(view, {
+          baseUrl: env.BETTER_AUTH_URL,
+          token: signFeedbackToken(env.BETTER_AUTH_SECRET, bulletinId, recipient.userId),
+          unsubscribeUrl: unsubscribe.page,
+        }),
+        headers: unsubscribeHeaders(unsubscribe.oneClick),
       },
-      smtp,
-      log,
-    });
-    counts.emailsSent = mail.sent;
-    counts.emailsFailed = mail.failed;
-    retries = mail.retries;
-    errors = mail.errors;
-  }
+    };
+  });
   let jobs: Awaited<ReturnType<typeof bulletinJobs>> = [];
   try {
     jobs = await bulletinJobs(db, orgId, { id: bulletinId, streamId: view.streamId });
   } catch (err) {
     log.error({ err, bulletinId }, "deliver: could not plan Slack / webhook delivery");
   }
-  // The email outcome and the target jobs are written together: a bulletin is never marked
-  // sent (and so never retried) without its posts queued.
-  counts.targetsQueued = await withOrg(db, orgId).$transaction(async (tx) => {
-    await tx.bulletin.update({
-      where: { id: bulletinId },
+  // The status and every job are written together, and only by the run that moves the status: a
+  // second worker on the same job, or a rerun after a crash, finds the edition taken and queues
+  // nothing. Each member's own job then sends their mail and sets emailSentAt.
+  await withOrg(db, orgId).$transaction(async (tx) => {
+    const taken = await tx.bulletin.updateMany({
+      where: { id: bulletinId, inputHash, emailStatus: { not: "sent" } },
       data: {
-        // "sent" without emailSentAt: every send failed and the member-mail jobs own the retry, so
-        // a second weekly run must not send it again. No recipients: every member unsubscribed.
-        emailStatus:
-          !smtp || recipients.length === 0
-            ? "skipped"
-            : counts.emailsSent > 0 || retries.length > 0
-              ? "sent"
-              : "failed",
-        emailError: errors.length > 0 ? errors.join("; ").slice(0, 1000) : null,
-        emailSentAt: counts.emailsSent > 0 ? new Date() : null,
+        emailStatus: mails.length > 0 ? "sent" : "skipped",
+        emailError: null,
+        emailSentAt: null,
       },
     });
-    await queueMemberMail(tx, retries, retryTime());
-    return writeTargetJobs(tx, jobs);
+    if (taken.count === 0) return;
+    counts.emailsQueued = await queueMemberMail(tx, mails, new Date());
+    counts.emailSkipped = recipients.length - mails.length;
+    counts.targetsQueued = await writeTargetJobs(tx, jobs);
   });
   return counts;
 }
