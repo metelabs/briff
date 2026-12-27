@@ -18,6 +18,8 @@ export const JOB_TYPES = [
   "deliver-target",
   // One member's mail that failed: payload { orgId, userId, kind, mail } (src/lib/email/member-mail.ts).
   "member-mail",
+  // Daily: rescans GitHub installations, reports repos no longer scanned (src/lib/scan/coverage.ts).
+  "scan-check",
 ] as const;
 
 export type JobType = (typeof JOB_TYPES)[number];

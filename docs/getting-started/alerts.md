@@ -21,6 +21,12 @@ delivery address gets a link first and is used once that link was confirmed. The
 can be turned off there or with the unsubscribe link at its end; security emails are not
 affected by it.
 
+## When a repo is no longer scanned
+
+"No alerts" only means something while the scans are recent. When a repo in a stream has had no scan
+for 8 days, its files could not all be read, or the GitHub App was suspended, every member gets one
+email that names it, and the Repos page shows the reason until the next complete scan.
+
 ## The first scan
 
 Advisories a repo already had when it was first scanned are not news, so they are not emailed

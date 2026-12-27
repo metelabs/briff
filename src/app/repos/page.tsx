@@ -15,6 +15,7 @@ import { connectionLabel, dependencySummary, isNewRepo, runtimeChips } from "@/l
 import { GITHUB_FLOW_MESSAGES, isGithubFlowStatus } from "@/lib/github/status";
 import { loadOrgLimits } from "@/lib/org-limits";
 import { PLAN_ALLOWANCES, PLANS } from "@/lib/plans";
+import { scanGap } from "@/lib/scan/scan-gap";
 import { loadStreamScope } from "@/lib/stream-scope";
 
 import { RepoList, type RepoListRow } from "./_client";
@@ -51,6 +52,8 @@ export default async function ReposPage({
         includedChangedAt: true,
         firstSeenAt: true,
         lastScannedAt: true,
+        scanIssue: true,
+        githubInstallation: { select: { suspendedAt: true } },
         githubInstallationId: true,
         _count: { select: { dependencies: true } },
         streams: { select: { streamId: true } },
@@ -129,6 +132,7 @@ export default async function ReposPage({
     // Alerts shows the current stream only; elsewhere the count is not a link.
     alertsInScope: scope.current === null || inStream(r),
     lastScan: r.lastScannedAt ? shortDateTime(r.lastScannedAt) : "never",
+    scanGap: r.source === "manual" ? null : scanGap(r, new Date()),
   }));
   const filters = [
     ...(scope.current

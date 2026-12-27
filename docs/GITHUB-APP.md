@@ -174,7 +174,8 @@ your repositories.
 **When it runs**
 
 On install, and after every push to the default branch that changes one of the files
-above. Other pushes are ignored.
+above. Other pushes are ignored. Once a day Briff also asks for each repo's latest commit, in
+case GitHub could not deliver a push, and reads the files only when it moved.
 
 **What leaves GitHub**
 

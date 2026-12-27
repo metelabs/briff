@@ -200,6 +200,7 @@ export function orgExportSections(
             firstSeenAt: true,
             lastScannedAt: true,
             securityScannedAt: true,
+            scanIssue: true,
             createdAt: true,
           },
         }),

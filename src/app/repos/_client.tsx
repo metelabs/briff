@@ -32,6 +32,8 @@ export interface RepoListRow {
   /** The repo is in the stream the Alerts page shows. */
   alertsInScope: boolean;
   lastScan: string;
+  /** Why the stored scan is out of date or incomplete. */
+  scanGap: string | null;
 }
 
 export function RepoList({ rows }: { rows: RepoListRow[] }) {
@@ -128,11 +130,23 @@ export function RepoList({ rows }: { rows: RepoListRow[] }) {
                     {plural(r.openAlerts, "new advisory", "new advisories")}
                   </span>
                 </Tooltip>
+              ) : r.scanGap ? (
+                <span className="text-fg-muted">Unknown</span>
               ) : (
                 <span className="text-ok font-medium">No new advisories</span>
               )}
             </div>
-            <div className="text-fg-muted text-[12.5px] max-[980px]:hidden">{r.lastScan}</div>
+            <div
+              className={cn(
+                "text-fg-muted text-[12.5px]",
+                r.scanGap ? "max-[980px]:col-span-full" : "max-[980px]:hidden"
+              )}
+            >
+              <span className="max-[980px]:hidden">{r.lastScan}</span>
+              {r.scanGap && (
+                <span className="text-upgrade block font-medium">Out of date: {r.scanGap}</span>
+              )}
+            </div>
             <div className="justify-self-end max-[980px]:col-start-2 max-[980px]:row-start-2">
               <RemoveRepoButton repo={r} />
             </div>

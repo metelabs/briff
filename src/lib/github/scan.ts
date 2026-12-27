@@ -159,7 +159,7 @@ export async function scanInstallation(args: {
     (
       await scoped.repo.findMany({
         where: { source: "github", name: { in: repos.map((r) => r.full_name) } },
-        select: { name: true, githubHeadSha: true, githubInstallationId: true },
+        select: { name: true, githubHeadSha: true, githubInstallationId: true, scanIssue: true },
       })
     ).map((r) => [r.name, r])
   );
@@ -170,11 +170,19 @@ export async function scanInstallation(args: {
     inaccessible,
     repoErrors: failed.length,
   };
-  const payloads: { payload: ScanRepoPayload; headSha: string | null }[] = [];
+  const payloads: {
+    payload: ScanRepoPayload;
+    headSha: string | null;
+    issue: string | null;
+  }[] = [];
+  const unchanged: string[] = [];
+  /** Stored repos whose snapshot was kept because this read was not complete. */
+  const incomplete = new Map<string, string>();
   let deferred: { repos: string[]; retryAt: Date } | null = null;
   for (const [index, repo] of repos.entries()) {
     await args.heartbeat();
-    if (repo.archived) {
+    // Read-only on GitHub: one Briff has read is compared once more like any other, a new one skipped.
+    if (repo.archived && !known.get(repo.full_name)?.githubHeadSha) {
       counts.archived++;
       continue;
     }
@@ -184,9 +192,12 @@ export async function scanInstallation(args: {
       if (
         !payload.force &&
         stored?.githubHeadSha === head.commitSha &&
-        stored.githubInstallationId === row.id
+        stored.githubInstallationId === row.id &&
+        // What could not be read is tried again, not confirmed.
+        stored.scanIssue === null
       ) {
         counts.unchanged++;
+        unchanged.push(repo.full_name);
         continue;
       }
       const tree = await getTree(http, token, repo.full_name, head.treeSha);
@@ -209,22 +220,32 @@ export async function scanInstallation(args: {
       }
       const skippedFiles = warnings.length;
       const complete = skippedFiles === 0 && !tree.truncated && !cut;
+      const issue = complete
+        ? null
+        : skippedFiles > 0
+          ? `${skippedFiles === 1 ? "1 file" : `${skippedFiles} files`} could not be read`
+          : "too many or too large lockfiles to read them all";
       if (!complete && stored) {
         // A file failed to parse or the tree was cut: never replace a stored snapshot with a
         // partial one, and leave the head unrecorded so the next push or scan tries again.
         counts.partial++;
+        if (issue) incomplete.set(repo.full_name, issue);
         log.warn(
           { repo: repo.full_name, skippedFiles, truncated: tree.truncated, overBudget: cut },
           "github-scan: partial read, stored snapshot kept"
         );
       } else if (collected) {
         // A new repo gets what could be read; its head is recorded only for a complete read.
-        payloads.push({ payload: collected, headSha: complete ? head.commitSha : null });
+        payloads.push({ payload: collected, headSha: complete ? head.commitSha : null, issue });
         if (!complete) counts.partial++;
       } else if (stored) {
         // The repo no longer declares anything (its last lockfile went): store the empty
         // snapshot so old dependencies stop driving matches.
-        payloads.push({ payload: emptySnapshot(repo.full_name), headSha: head.commitSha });
+        payloads.push({
+          payload: emptySnapshot(repo.full_name),
+          headSha: head.commitSha,
+          issue: null,
+        });
         counts.emptied++;
       } else {
         counts.noFiles++;
@@ -241,6 +262,7 @@ export async function scanInstallation(args: {
       if (err instanceof ParseLimitError) {
         // The same files hit the same limit: no retry, the next push tries again.
         counts.partial++;
+        incomplete.set(repo.full_name, "its lockfiles are too large to parse");
         log.warn({ err, repo: repo.full_name }, "github-scan: files too expensive to parse");
         continue;
       }
@@ -270,11 +292,20 @@ export async function scanInstallation(args: {
       if (!acceptedNames.has(p.payload.name)) continue;
       await scoped.repo.updateMany({
         where: { source: "github", name: p.payload.name },
-        data: { githubInstallationId: row.id, githubHeadSha: p.headSha },
+        data: { githubInstallationId: row.id, githubHeadSha: p.headSha, scanIssue: p.issue },
       });
     }
     counts.ingested += accepted.repos.length;
   }
+
+  // An unmoved head means the stored snapshot is what the repo runs now.
+  if (unchanged.length > 0)
+    await scoped.repo.updateMany({
+      where: { source: "github", name: { in: unchanged } },
+      data: { lastScannedAt: now, scanGapNotifiedAt: null },
+    });
+  for (const [name, scanIssue] of incomplete)
+    await scoped.repo.updateMany({ where: { source: "github", name }, data: { scanIssue } });
 
   if (counts.repoLimitSkipped)
     await db.org.update({ where: { id: row.orgId }, data: { githubRepoLimitReached: true } });

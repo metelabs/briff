@@ -250,7 +250,13 @@ export async function writeRepoSnapshot(
   const saved = existing
     ? await tx.repo.update({
         where: { id: existing.id },
-        data: { path: repo.path, ecosystem: repo.ecosystem, lastScannedAt: now },
+        data: {
+          path: repo.path,
+          ecosystem: repo.ecosystem,
+          lastScannedAt: now,
+          scanIssue: null,
+          scanGapNotifiedAt: null,
+        },
       })
     : await tx.repo.create({
         data: {
