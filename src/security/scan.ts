@@ -722,7 +722,7 @@ export async function securityScan({
 
         const summary = backlogSummary(backlog);
         const firstScan: FirstScanSummary | null = summary
-          ? { ...summary, url: `${getEnv().BETTER_AUTH_URL.replace(/\/$/, "")}/bulletins` }
+          ? { ...summary, url: `${getEnv().BETTER_AUTH_URL.replace(/\/$/, "")}/alerts` }
           : null;
 
         const mail = await mailMembers({

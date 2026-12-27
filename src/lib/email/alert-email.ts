@@ -41,7 +41,7 @@ export interface FirstScanSummary {
   advisories: number;
   /** Of those, rated critical or high. */
   severe: number;
-  /** Where the user sees them (the bulletins page). */
+  /** Where the user sees them (Alerts). */
   url: string;
 }
 
