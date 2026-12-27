@@ -1205,6 +1205,10 @@ const PHRASE_START =
 const COMMAND_IN_TEXT =
   /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})\/|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
 
+/** "Run make install", "execute payload": what follows is a command unless an article does. */
+const RUN_SOMETHING =
+  /\b(?:run|runs|running|execute|exec|type|paste|invoke|launch)\s+(?!(?:the|a|an|your|its?|their|this|these|those|all|every|each|both|any|on|in|with|under|into|as|before|after|again)\b)\S/i;
+
 /**
  * Model text that may stand as an action. Its source is a release note anyone can write, and an
  * action is there to be copied into a terminal, so only two forms pass: an install of the item's
@@ -1226,7 +1230,9 @@ export function safeModelAction(
     }
   }
   const prose = /^\p{Lu}/u.test(text) || PHRASE_START.test(text);
-  return prose && !isCommand(text) && !COMMAND_IN_TEXT.test(text) ? text : "";
+  return prose && !isCommand(text) && !COMMAND_IN_TEXT.test(text) && !RUN_SOMETHING.test(text)
+    ? text
+    : "";
 }
 
 function escapeRegExp(text: string): string {
