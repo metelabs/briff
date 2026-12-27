@@ -21,19 +21,17 @@ GitHub release titles are prefixed with the repo slug (`vercel/next.js v16.4.1`)
 
 ## Curated feeds (verified 15 Oct 2026: HTTP 200 and parsed)
 
-| Source                        | URL                                                                        | Relevant to                                  | Items on first fetch    |
-| ----------------------------- | -------------------------------------------------------------------------- | -------------------------------------------- | ----------------------- |
-| Claude Platform release notes | https://platform.claude.com/docs/en/release-notes/feed.xml                 | everyone (`always`), service Anthropic       | 153                     |
-| Claude Code CHANGELOG         | https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md | everyone (`always`)                          | 30 (latest 30 versions) |
-| Expo blog                     | https://expo.dev/blog/rss.xml                                              | trait `expo`, service Expo                   | 50                      |
-| Expo changelog                | https://expo.dev/changelog/rss.xml                                         | trait `expo`, service Expo                   | 50                      |
-| Next.js blog                  | https://nextjs.org/feed.xml                                                | trait `nextjs`, service Next.js              | 84                      |
-| Vercel blog                   | https://vercel.com/atom                                                    | service Vercel only (`@vercel/*` packages)   | 639                     |
-| RevenueCat blog               | https://www.revenuecat.com/blog/rss.xml                                    | trait `in-app-purchases`, service RevenueCat | 50                      |
-| Sentry changelog              | https://sentry.io/changelog/feed.xml                                       | service Sentry                               | 331                     |
-| Dokploy releases              | https://github.com/Dokploy/dokploy/releases.atom                           | everyone (`always`)                          | 10                      |
-| Apple Developer News          | https://developer.apple.com/news/rss/news.rss                              | trait `ios`                                  | 148                     |
-| Android Developers Blog       | https://android-developers.googleblog.com/feeds/posts/default              | trait `android`                              | 25                      |
+| Source                        | URL                                                           | Relevant to                                  | Items on first fetch |
+| ----------------------------- | ------------------------------------------------------------- | -------------------------------------------- | -------------------- |
+| Claude Platform release notes | https://platform.claude.com/docs/en/release-notes/feed.xml    | service Anthropic                            | 153                  |
+| Expo blog                     | https://expo.dev/blog/rss.xml                                 | trait `expo`, service Expo                   | 50                   |
+| Expo changelog                | https://expo.dev/changelog/rss.xml                            | trait `expo`, service Expo                   | 50                   |
+| Next.js blog                  | https://nextjs.org/feed.xml                                   | trait `nextjs`, service Next.js              | 84                   |
+| Vercel blog                   | https://vercel.com/atom                                       | service Vercel only (`@vercel/*` packages)   | 639                  |
+| RevenueCat blog               | https://www.revenuecat.com/blog/rss.xml                       | trait `in-app-purchases`, service RevenueCat | 50                   |
+| Sentry changelog              | https://sentry.io/changelog/feed.xml                          | service Sentry                               | 331                  |
+| Apple Developer News          | https://developer.apple.com/news/rss/news.rss                 | trait `ios`                                  | 148                  |
+| Android Developers Blog       | https://android-developers.googleblog.com/feeds/posts/default | trait `android`                              | 25                   |
 
 Traits come from the services an org uses directly (`src/lib/services.ts`):
 Expo/React Native imply `ios`, `android`, `mobile`; RevenueCat implies
@@ -239,7 +237,7 @@ that runtime (`runtime:<id>` match, score 1.0). GitHub advisory repos were check
 | Release feed of a transitive dependency                                              | 0.6                                    |
 | Feed of a service the org uses directly                                              | 0.7                                    |
 | Distinctive direct package (`@scope/x`, `x-y`) or service name mentioned in the item | 0.5 (or +0.1 on top of another signal) |
-| Platform feed matching an org trait, or an `always` feed                             | 0.4                                    |
+| Platform feed matching an org trait                                                  | 0.4                                    |
 
 A monorepo release feed (`payloadcms/payload`) is shared by every package it publishes: its
 match carries the repos of all of them, and the reason names one package (a direct one, then
@@ -294,8 +292,8 @@ One bulletin is written per stream (`BulletinStream`, a named set of repos, e.g.
 work and personal). Matching stays org-wide; the stream is applied at bulletin
 time: an item whose `ItemMatch.repoIds` has no repo of the stream is left out, a
 platform-wide item (`trait:ios`, no repo ids) only reaches streams whose repos use
-a service with that trait, and `trait:always` feeds (Claude Platform, Claude Code,
-Dokploy) reach every stream. Security alerts and urgent emails stay org-wide, over
+a service with that trait. No feed goes to everyone: a tool that no manifest names (Dokploy,
+Claude Code) reaches the orgs that picked it on a manual stack. Security alerts and urgent emails stay org-wide, over
 every repo that is in any stream (`Repo.included`).
 
 ## Known gaps

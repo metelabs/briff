@@ -1,7 +1,7 @@
 // Curated official feeds (plan §7.2). Every URL was checked to answer 200 with a
 // parseable feed; vendors without a feed are listed in docs/SOURCES.md instead of
-// being scraped. `traits` decide which orgs a feed is relevant to: "always" means
-// every org (tools the operator uses regardless of package manifests).
+// being scraped. `traits` and `serviceKey` decide which orgs a feed is relevant to; no feed goes
+// to everyone. A tool that no manifest names (Dokploy, Claude Code) is picked on a manual stack.
 // Runtime sources (`runtime`) reach orgs whose repos declare that runtime; see
 // RUNTIME_SOURCES below and docs/SOURCES.md for the verification and the gaps.
 
@@ -27,20 +27,23 @@ export interface CuratedSource {
   class?: SourceClass;
 }
 
+/** Feeds that once went to every org; syncCuratedSources retires the rows they left behind. */
+export const RETIRED_SOURCES = {
+  /** Read from the repository's releases for whoever picks the tool. */
+  disabled: ["https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"],
+  /** Also the release feed of the picked tool, so the row stays as that. */
+  toolFeeds: [
+    { url: "https://github.com/Dokploy/dokploy/releases.atom", repository: "Dokploy/dokploy" },
+  ],
+} as const;
+
 const PLATFORM_SOURCES: CuratedSource[] = [
   {
     name: "Claude Platform release notes",
     kind: "rss",
     url: "https://platform.claude.com/docs/en/release-notes/feed.xml",
     serviceKey: "anthropic",
-    traits: ["always"],
-  },
-  {
-    name: "Claude Code",
-    kind: "changelog_md",
-    url: "https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md",
-    pageUrl: "https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md",
-    traits: ["always"],
+    traits: [],
   },
   {
     name: "Expo blog",
@@ -83,12 +86,6 @@ const PLATFORM_SOURCES: CuratedSource[] = [
     url: "https://sentry.io/changelog/feed.xml",
     serviceKey: "sentry",
     traits: [],
-  },
-  {
-    name: "Dokploy releases",
-    kind: "rss",
-    url: "https://github.com/Dokploy/dokploy/releases.atom",
-    traits: ["always"],
   },
   {
     name: "Apple Developer News",

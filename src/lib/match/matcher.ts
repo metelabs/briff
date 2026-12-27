@@ -243,7 +243,7 @@ export function matchItem(
       result = best(result, fromService(service, SCORES.service, `service:${service.key}`));
   }
 
-  const trait = source.traits.find((t) => t === "always" || stack.traits.has(t));
+  const trait = source.traits.find((t) => stack.traits.has(t));
   if (trait) {
     result = best(result, {
       score: SCORES.trait,

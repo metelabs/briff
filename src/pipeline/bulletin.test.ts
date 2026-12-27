@@ -609,7 +609,7 @@ describe("foldReleases", () => {
         title: `Claude Code ${v}`,
         sourceName: "Claude Code",
         sourceKind: "changelog_md",
-        matchReason: "trait:always",
+        matchReason: "trait:llm",
       });
     const folded = foldReleases([cc("a", "2.1.284"), cc("b", "2.1.286"), cc("c", "2.1.280")]);
     expect(folded.map((c) => [c.title, c.folded.map((f) => f.itemId)])).toEqual([
@@ -1162,7 +1162,7 @@ describe("subjectTopic", () => {
     ).toBe("Sentry");
     expect(
       subjectTopic(
-        candidate({ matchReason: "trait:always" }),
+        candidate({ matchReason: "trait:llm" }),
         "Claude Code adds hooks, plugins and more"
       )
     ).toBe("Claude Code adds");
@@ -1186,7 +1186,7 @@ describe("stream scope", () => {
     expect(selected.find((c) => c.itemId === "shared")?.affectedRepos).toEqual(["garden"]);
   });
 
-  it("keeps platform-wide items only for streams with the trait; always feeds go everywhere", () => {
+  it("keeps platform-wide items only for streams with the trait, and none for everyone", () => {
     const traits = new Set(["web", "nextjs"]);
     const items = [
       candidate({ itemId: "ios", matchReason: "trait:ios" }),
@@ -1194,7 +1194,7 @@ describe("stream scope", () => {
       candidate({ itemId: "claude", matchReason: "trait:always" }),
     ];
     const selected = selectCandidates(items, work, {}, { ...noAlerts, traits });
-    expect(selected.map((c) => c.itemId).sort()).toEqual(["claude", "next"]);
+    expect(selected.map((c) => c.itemId).sort()).toEqual(["next"]);
     // Without stream traits (no scope given) every platform item stays, as before streams.
     expect(selectCandidates(items, work, {})).toHaveLength(3);
     expect(inScope({ repoIds: [], matchReason: "trait:ios" }, work, new Set())).toBe(false);

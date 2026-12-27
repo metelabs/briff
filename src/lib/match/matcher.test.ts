@@ -225,10 +225,10 @@ describe("matchItem", () => {
     );
   });
 
-  it("matches platform feeds by trait, and 'always' everywhere", () => {
+  it("matches platform feeds by trait, and nothing goes to everyone", () => {
     const item = { title: "New App Store requirement", rawText: "" };
     expect(matchItem(item, rss("https://apple", null, ["ios"]), stack())?.reason).toBe("trait:ios");
-    expect(matchItem(item, rss("https://cc", null, ["always"]), stack())?.score).toBe(SCORES.trait);
+    expect(matchItem(item, rss("https://cc", null, ["always"]), stack())).toBeNull();
     expect(matchItem(item, rss("https://web", null, ["nextjs"]), stack())).toBeNull();
   });
 
