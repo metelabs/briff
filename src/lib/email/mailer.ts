@@ -39,7 +39,15 @@ export interface MailMessage {
 export type MailResult =
   | { status: "sent"; messageId: string }
   | { status: "skipped"; reason: string }
-  | { status: "failed"; error: string };
+  /** `permanent`: the receiving server refused this address; trying again cannot help. */
+  | { status: "failed"; error: string; permanent?: boolean };
+
+/** A 5xx reply to RCPT TO: the address itself, not the relay, the login or the sender. */
+export function addressRefused(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  const { command, responseCode } = err as Error & { command?: unknown; responseCode?: unknown };
+  return command === "RCPT TO" && typeof responseCode === "number" && responseCode >= 500;
+}
 
 export async function sendMail(
   message: MailMessage,
@@ -69,6 +77,7 @@ export async function sendMail(
     return {
       status: "failed",
       error: err instanceof Error ? err.message.slice(0, 500) : "unknown error",
+      permanent: addressRefused(err),
     };
   } finally {
     transport.close();

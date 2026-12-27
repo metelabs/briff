@@ -15,6 +15,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Major upgrades are planned as their own change. Security updates ignore this.
+    ignore:
+      - dependency-name: "*"
+        update-types: [version-update:semver-major]
     groups:
       minor-and-patch:
         update-types: [minor, patch]

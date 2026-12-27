@@ -410,7 +410,7 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
     const res = await markAlertsDelivered(
       db,
       orgId,
-      { deliveredIds: [alertId], urgentIds: [alertId] },
+      { deliveredIds: [alertId], urgentIds: [alertId], retries: [] },
       log
     );
     expect(res).toEqual({ delivered: 1, queued: 1 });

@@ -20,7 +20,10 @@ const osv = vi.hoisted(() => ({
 }));
 const sent = vi.hoisted(() => [] as { to: string }[]);
 /** Runs after each send: stands in for a slow SMTP pass. */
-const mail = vi.hoisted(() => ({ afterSend: null as null | (() => void) }));
+const mail = vi.hoisted(() => ({
+  afterSend: null as null | (() => void),
+  failing: new Set<string>(),
+}));
 
 vi.mock("@/sources/osv", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/sources/osv")>();
@@ -42,6 +45,7 @@ vi.mock("@/sources/osv", async (importOriginal) => {
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => ({ host: "h", port: 587, user: "u", pass: "p", from: "f@example.com" }),
   sendMail: async (msg: MailMessage) => {
+    if (mail.failing.has(msg.to)) return { status: "failed", error: "421 try later" };
     sent.push({ to: msg.to });
     mail.afterSend?.();
     return { status: "sent", messageId: "m" };
@@ -202,22 +206,42 @@ describe.skipIf(!url)("security-scan scoped to one org", () => {
     }
   });
 
-  it("stops starting new alert emails near the delivery lock's time limit", async () => {
-    const orgId = (await db.org.create({ data: { name: `scoped-c-${suffix}` } })).id;
+  /** An org with two members and an affected repo that no scan has seen. */
+  async function orgWithTwoMembers(tag: string) {
+    const orgId = (await db.org.create({ data: { name: `scoped-${tag}-${suffix}` } })).id;
     const scoped = withOrg(db, orgId);
-    const emails = [`scoped-c1-${suffix}@example.com`, `scoped-c2-${suffix}@example.com`];
+    const emails = [`scoped-${tag}1-${suffix}@example.com`, `scoped-${tag}2-${suffix}@example.com`];
     for (const [i, email] of emails.entries()) {
       const user = await db.user.create({
-        data: { id: `scoped-c${i}-${suffix}`, name: "c", email },
+        data: { id: `scoped-${tag}${i}-${suffix}`, name: tag, email },
       });
       await scoped.orgMember.create({ data: { orgId, userId: user.id } });
     }
     const repo = await scoped.repo.create({
-      data: { orgId, name: `repo-c-${suffix}`, source: "local", included: true },
+      data: { orgId, name: `repo-${tag}-${suffix}`, source: "local", included: true },
     });
     await scoped.dependency.create({
       data: { orgId, repoId: repo.id, packageId, installedVersion: "1.0.0", direct: true },
     });
+    const retries = () =>
+      db.job.findMany({
+        where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
+      });
+    const cleanup = async () => {
+      mail.afterSend = null;
+      mail.failing.clear();
+      vi.restoreAllMocks();
+      await db.job.deleteMany({
+        where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
+      });
+      await db.org.delete({ where: { id: orgId } });
+      await db.user.deleteMany({ where: { email: { in: emails } } });
+    };
+    return { orgId, emails, retries, cleanup };
+  }
+
+  it("hands members past the delivery lock's time limit to a retry job", async () => {
+    const { orgId, emails, retries, cleanup } = await orgWithTwoMembers("c");
     const realNow = Date.now();
     mail.afterSend = () => {
       vi.spyOn(Date, "now").mockReturnValue(realNow + 9 * 60_000);
@@ -228,11 +252,42 @@ describe.skipIf(!url)("security-scan scoped to one org", () => {
       expect(sent.slice(before).map((m) => m.to)).toEqual([emails[0]]);
       // Someone received it, so it is not sent again by the next run.
       expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
+      expect((await retries()).map((j) => j.payload)).toMatchObject([
+        { userId: `scoped-c1-${suffix}` },
+      ]);
     } finally {
-      mail.afterSend = null;
-      vi.restoreAllMocks();
-      await db.org.delete({ where: { id: orgId } });
-      await db.user.deleteMany({ where: { email: { in: emails } } });
+      await cleanup();
+    }
+  });
+
+  it("queues only the member whose send failed", async () => {
+    const { orgId, emails, retries, cleanup } = await orgWithTwoMembers("d");
+    mail.failing.add(emails[1]);
+    try {
+      const res = await run({ orgId, manual: true });
+      expect(res.counts).toMatchObject({ emailsSent: 1, emailsFailed: 1 });
+      expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
+      expect((await retries()).map((j) => j.payload)).toMatchObject([
+        { userId: `scoped-d1-${suffix}`, kind: "security" },
+      ]);
+    } finally {
+      await cleanup();
+    }
+  });
+
+  it("keeps the alerts and fails the run when nobody could be reached", async () => {
+    const { orgId, emails, retries, cleanup } = await orgWithTwoMembers("e");
+    for (const email of emails) mail.failing.add(email);
+    try {
+      await expect(run({ orgId, manual: true })).rejects.toThrow(/no alert email could be sent/);
+      expect((await alertOf(orgId)).deliveredAt).toBeNull();
+      expect(await retries()).toEqual([]);
+
+      mail.failing.clear();
+      expect((await run({ orgId, manual: true })).counts).toMatchObject({ emailsSent: 2 });
+      expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
+    } finally {
+      await cleanup();
     }
   });
 });

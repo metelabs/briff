@@ -4,7 +4,8 @@ import { withOrg } from "@/lib/db/with-org";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { markAlertsDelivered } from "@/lib/delivery-targets/deliver";
 import { renderSecurityAlertEmail, type FirstScanSummary } from "@/lib/email/alert-email";
-import { sendMail, smtpConfig } from "@/lib/email/mailer";
+import { smtpConfig } from "@/lib/email/mailer";
+import { mailMembers } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { getEnv } from "@/lib/env";
 import { fetchOsvVuln, queryOsvBatchHits, type OsvRange, type OsvVuln } from "@/sources/osv";
@@ -353,6 +354,7 @@ export async function securityScan({
     advisoriesBackfilled: 0,
     emailsSent: 0,
     emailsFailed: 0,
+    orgsUnreached: 0,
   };
 
   // Merging duplicate advisories moves alerts of every org, whatever the scope.
@@ -704,44 +706,38 @@ export async function securityScan({
           ? { ...summary, url: `${getEnv().BETTER_AUTH_URL.replace(/\/$/, "")}/bulletins` }
           : null;
 
-        let sent = 0;
-        const recipients = await orgRecipients(db, org.id);
-        for (const [i, recipient] of recipients.entries()) {
-          if (Date.now() > sendUntil) {
-            log.warn(
-              { orgId: org.id, skipped: recipients.length - i },
-              "security: alert email pass hit its time limit; remaining recipients skipped"
-            );
-            break;
-          }
-          const email = renderSecurityAlertEmail(
-            recipient.language,
-            [...groups.values()],
-            firstScan,
-            getEnv().BETTER_AUTH_URL
-          );
-          const result = await sendMail({ to: recipient.to, ...email }, smtp);
-          if (result.status === "sent") sent++;
-          else if (result.status === "failed") {
-            counts.emailsFailed++;
-            log.warn({ orgId: org.id, error: result.error }, "security: alert email failed");
-          }
-        }
-        counts.emailsSent += sent;
+        const mail = await mailMembers({
+          orgId: org.id,
+          kind: "security",
+          recipients: await orgRecipients(db, org.id),
+          render: (recipient) =>
+            renderSecurityAlertEmail(
+              recipient.language,
+              [...groups.values()],
+              firstScan,
+              getEnv().BETTER_AUTH_URL
+            ),
+          smtp,
+          log,
+          sendUntil,
+        });
+        counts.emailsSent += mail.sent;
+        counts.emailsFailed += mail.failed;
         // Delivered once anyone received it; a total failure keeps the alerts for the next run.
-        if (sent > 0) {
+        if (mail.sent > 0) {
           const res = await markAlertsDelivered(
             db,
             org.id,
             {
               deliveredIds: [...urgent, ...backlog].map((a) => a.id),
               urgentIds: urgent.map((a) => a.id),
+              retries: mail.retries,
             },
             log
           );
           counts.alertsDelivered += res.delivered;
           counts.targetsQueued += res.queued;
-        }
+        } else if (mail.retries.length > 0) counts.orgsUnreached++;
       },
       { maxWait: 10_000, timeout: DELIVERY_LOCK_HOLD_MS }
     );
@@ -754,5 +750,9 @@ export async function securityScan({
     );
   }
   log.info(counts, "security: done");
+  // The alerts are stored and still pending: failing the job tries again soon and, if the relay
+  // stays down, tells the operator.
+  if (counts.orgsUnreached > 0 && counts.emailsSent === 0)
+    throw new Error("security: no alert email could be sent; alerts kept for the next run");
   return { counts };
 }

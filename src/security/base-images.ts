@@ -5,7 +5,8 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { MUTED_ALERT_REPOS, SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { renderBaseImageAlertEmail, type BaseImageEmailGroup } from "@/lib/email/alert-email";
-import { sendMail, smtpConfig } from "@/lib/email/mailer";
+import { smtpConfig } from "@/lib/email/mailer";
+import { mailMembers, queueMemberMail } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { getEnv } from "@/lib/env";
 import { lineLifecycle, lowestSupportedLineAbove } from "@/lib/runtime-eol";
@@ -471,21 +472,24 @@ export async function baseImageScan({ db, log, heartbeat }: JobContext): Promise
               ),
           }))
           .sort((a, b) => a.repo.localeCompare(b.repo) || a.image.localeCompare(b.image));
-        let sent = 0;
-        for (const recipient of await orgRecipients(db, org.id)) {
-          await heartbeat();
-          const email = renderBaseImageAlertEmail(
-            recipient.language,
-            groups,
-            getEnv().BETTER_AUTH_URL
-          );
-          if ((await sendMail({ to: recipient.to, ...email }, smtp)).status === "sent") sent++;
-        }
-        counts.emailsSent += sent;
-        if (sent)
-          await scoped.baseImageAlert.updateMany({
-            where: { id: { in: ready.flat().map((a) => a.id) }, deliveredAt: null },
-            data: { deliveredAt: new Date() },
+        const mail = await mailMembers({
+          orgId: org.id,
+          kind: "security",
+          recipients: await orgRecipients(db, org.id),
+          render: (recipient) =>
+            renderBaseImageAlertEmail(recipient.language, groups, getEnv().BETTER_AUTH_URL),
+          smtp,
+          log,
+          heartbeat,
+        });
+        counts.emailsSent += mail.sent;
+        if (mail.sent > 0)
+          await scoped.$transaction(async (own) => {
+            await own.baseImageAlert.updateMany({
+              where: { id: { in: ready.flat().map((a) => a.id) }, deliveredAt: null },
+              data: { deliveredAt: new Date() },
+            });
+            await queueMemberMail(own, mail.retries);
           });
       },
       { maxWait: 10_000, timeout: 30 * 60_000 }

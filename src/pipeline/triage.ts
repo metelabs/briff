@@ -2,7 +2,8 @@ import { withOrg } from "@/lib/db/with-org";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { getEnv } from "@/lib/env";
 import { renderUrgentEmail, type UrgentItem } from "@/lib/email/alert-email";
-import { sendMail, smtpConfig } from "@/lib/email/mailer";
+import { smtpConfig } from "@/lib/email/mailer";
+import { mailMembers, queueMemberMail } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { getLlm, jsonMany, TokenMeter, type JsonRequest, type LlmClient } from "@/llm/client";
 import { loadPrompt } from "@/llm/prompts";
@@ -365,17 +366,17 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
         new Map(repos.map((r) => [r.id, r.name]))
       );
       if (items.length === 0) continue;
-      for (const recipient of await orgRecipients(db, org.id)) {
-        const result = await sendMail(
-          {
-            to: recipient.to,
-            ...renderUrgentEmail(recipient.language, items, env.BETTER_AUTH_URL),
-          },
-          smtp
-        );
-        if (result.status === "sent") counts.urgentEmails++;
-        else log.warn({ orgId: org.id, result }, "triage: urgent email not sent");
-      }
+      const mail = await mailMembers({
+        orgId: org.id,
+        kind: "security",
+        recipients: await orgRecipients(db, org.id),
+        render: (recipient) => renderUrgentEmail(recipient.language, items, env.BETTER_AUTH_URL),
+        smtp,
+        log,
+      });
+      counts.urgentEmails += mail.sent;
+      // An item is triaged once, so this pass never comes back to it: every failure is queued.
+      await queueMemberMail(db, mail.retries);
     }
   } else if (urgent.length > 0) {
     log.info(

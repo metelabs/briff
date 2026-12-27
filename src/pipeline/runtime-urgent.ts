@@ -3,7 +3,8 @@ import { withOrg } from "@/lib/db/with-org";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { getEnv } from "@/lib/env";
 import { renderUrgentEmail } from "@/lib/email/alert-email";
-import { sendMail, smtpConfig } from "@/lib/email/mailer";
+import { smtpConfig } from "@/lib/email/mailer";
+import { mailMembers, queueMemberMail } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import type { Logger } from "@/lib/log";
 import { RUNTIME_SECURITY_REASON } from "@/lib/runtime-security";
@@ -232,23 +233,20 @@ async function deliverRuntimeUrgent(
     }
 
     const recipients = await orgRecipients(db, org.id);
-    let sent = 0;
-    for (const recipient of recipients) {
-      await heartbeat();
-      const result = await sendMail(
-        {
-          to: recipient.to,
-          ...renderUrgentEmail(recipient.language, plan.items, env.BETTER_AUTH_URL),
-        },
-        smtp
-      );
-      if (result.status === "sent") sent++;
-      else log.warn({ orgId: org.id, result }, "collect: runtime urgent email not sent");
-    }
-    counts.runtimeUrgentEmails += sent;
+    const mail = await mailMembers({
+      orgId: org.id,
+      kind: "security",
+      recipients,
+      render: (recipient) => renderUrgentEmail(recipient.language, plan.items, env.BETTER_AUTH_URL),
+      smtp,
+      log,
+      heartbeat,
+    });
+    counts.runtimeUrgentEmails += mail.sent;
     // Covered once a member got it. No recipients or a total failure stays pending: a member
     // added later, or the next run, still gets it while the item is young enough.
-    if (sent > 0) {
+    if (mail.sent > 0) {
+      await queueMemberMail(db, mail.retries);
       await markHandled(plan.send);
       counts.runtimeUrgentFollowUps += plan.send.filter((id) => kindOf.get(id) !== "new").length;
     } else if (recipients.length === 0) {
