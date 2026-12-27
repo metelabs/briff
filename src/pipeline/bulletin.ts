@@ -1179,33 +1179,54 @@ export function isCommand(action: string): boolean {
   return COMMAND.test(action.trim()) || /^pin [\w.-]+\/[\w.-]+ to \S+/.test(action.trim());
 }
 
-const INSTALL_PREFIX =
-  /^(?:npm (?:i|install)|pnpm (?:add|up|update)|yarn (?:add|up|upgrade)|bun (?:add|update)|uv add|poetry add|pip install|composer require|go get|cargo update -p)(?: (?:-D|--save-dev|--dev|-W|-w))* /;
+/** Install commands a model may write, and how each names a package at a version. */
+const INSTALLS: readonly { prefix: RegExp; target: (pkg: string, version: string) => string[] }[] =
+  [
+    {
+      prefix:
+        /^(?:npm (?:i|install)|pnpm (?:add|up|update)|yarn (?:add|up|upgrade)|bun add)(?: (?:-D|--save-dev|--dev|-W|-w))* /,
+      target: (pkg, v) => [`${pkg}@${v}`],
+    },
+    { prefix: /^(?:pip install|uv add(?: --dev)?) /, target: (pkg, v) => [`${pkg}==${v}`] },
+    { prefix: /^poetry add /, target: (pkg, v) => [`${pkg}@${v}`, `${pkg}==${v}`] },
+    {
+      prefix: /^composer require(?: --dev)? /,
+      target: (pkg, v) => [`${pkg}:^${v}`, `${pkg}:${v}`],
+    },
+    { prefix: /^go get /, target: (pkg, v) => [`${pkg}@v${v}`] },
+    { prefix: /^cargo update -p /, target: (pkg, v) => [`${pkg} --precise ${v}`] },
+  ];
 
-/** A program that runs or fetches code, or a shell operator, anywhere in a sentence. */
-const SHELL_IN_TEXT =
-  /&&|\|\s*\w|\$\(|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|(?:ba|z)?sh)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S/;
+/** How prose may start in lower case: a condition ("until the stable SDK ships") or a plain verb. */
+const PHRASE_START =
+  /^(?:after|also|as|at|before|by|during|for|from|if|in|no|none|not|nothing|on|once|only|or|since|the|this|to|unless|until|when|whenever|where|while|with|without|adopt|bump|check|consider|do|enable|disable|evaluate|ignore|keep|migrate|move|pin|plan|raise|read|rebuild|remove|replace|review|rotate|see|skip|switch|try|update|upgrade|use|wait)\b/;
+
+/** An option, a shell operator or path, or a program given something to run or fetch. */
+const COMMAND_IN_TEXT =
+  /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})\/|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
 
 /**
  * Model text that may stand as an action. Its source is a release note anyone can write, and an
- * action is there to be copied into a terminal: a command passes only when it installs the item's
- * own package at one of the versions the item released, any other command, alone or inside a sentence, gives "".
+ * action is there to be copied into a terminal, so only two forms pass: an install of the item's
+ * own package at a version the item released, and prose without a command in it.
  */
 export function safeModelAction(
   text: string,
   c: Pick<Candidate, "matchReason" | "sourceKind" | "title" | "folded">
 ): string {
-  if (!isCommand(text)) return SHELL_IN_TEXT.test(text) ? "" : text;
   const pkg = releasePackage(c);
-  const prefix = INSTALL_PREFIX.exec(text);
-  if (!pkg || !prefix) return "";
-  const target = text.slice(prefix[0].length).replace(/ \([\w./@, -]+\)$/, "");
-  const allowed = releaseVersionsOf(c, pkg).flatMap((v) =>
-    prefix[0].startsWith("cargo")
-      ? [`${pkg} --precise ${v}`]
-      : [`${pkg}@${v}`, `${pkg}@v${v}`, `${pkg}:^${v}`, `${pkg}:${v}`, `${pkg}==${v}`]
-  );
-  return allowed.includes(target) ? text : "";
+  if (pkg) {
+    const command = text.replace(/ \([\w./@, -]+\)$/, "");
+    const versions = releaseVersionsOf(c, pkg);
+    for (const { prefix, target } of INSTALLS) {
+      const start = prefix.exec(command);
+      if (!start) continue;
+      const named = command.slice(start[0].length);
+      if (versions.some((v) => target(pkg, v).includes(named))) return text;
+    }
+  }
+  const prose = /^\p{Lu}/u.test(text) || PHRASE_START.test(text);
+  return prose && !isCommand(text) && !COMMAND_IN_TEXT.test(text) ? text : "";
 }
 
 function escapeRegExp(text: string): string {
