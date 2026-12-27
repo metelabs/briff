@@ -159,6 +159,11 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   `/api/unsubscribe`) and a footer link; both set `OrgMember.bulletinEmail` off, which only
   `deliverBulletin` reads. The links are signed per purpose (`src/lib/email/mail-token.ts`) and
   act on a POST only, never on opening the page.
+- GitHub sign-in (`src/lib/auth/github-sign-in.ts`, docs/GITHUB-APP.md "Sign in with GitHub"): off unless
+  `GITHUB_SIGN_IN=true`, through the GitHub App's OAuth client. A GitHub account joins an existing one only
+  when GitHub and Briff both verified the address; never add a trusted provider. Its tokens are never
+  stored (the `account.create` hook drops them, `updateAccountOnSignIn` is off). Not offered on invite
+  pages or for the first account.
 - Scan auth (`/api/scan`, `src/lib/scan/tokens.ts`): `Authorization: Bearer brf_<40 url-safe>`
   is a per-org `ScanToken` (created in Settings → Scan tokens, secret shown once, only its
   sha256 `tokenHash` and an 8-char `prefix` stored); the token decides the org and gets

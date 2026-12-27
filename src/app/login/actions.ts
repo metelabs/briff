@@ -74,6 +74,16 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
   redirect("/");
 }
 
+/** Sends the browser to GitHub; Better Auth's callback signs in or up and comes back to `/`. */
+export async function githubSignInAction(): Promise<void> {
+  const { url } = await getAuth().api.signInSocial({
+    body: { provider: "github", callbackURL: "/", errorCallbackURL: "/login" },
+    headers: await authHeaders(),
+  });
+  if (!url) throw new Error("GitHub sign-in returned no address");
+  redirect(url);
+}
+
 export async function signUpAction(_prev: AuthFormState, form: FormData): Promise<AuthFormState> {
   const parsed = signUpSchema.safeParse(Object.fromEntries(form));
   if (!parsed.success) return { error: parsed.error.issues[0]?.message ?? "Invalid input." };

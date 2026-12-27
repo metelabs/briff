@@ -118,7 +118,12 @@ export default async function SettingsPage() {
     // The user row is the signed-in user's own (not tenant data).
     db.user.findUniqueOrThrow({
       where: { id: ctx.userId },
-      select: { email: true, deliveryEmail: true, deliveryEmailVerifiedAt: true },
+      select: {
+        email: true,
+        deliveryEmail: true,
+        deliveryEmailVerifiedAt: true,
+        accounts: { where: { providerId: "credential" }, select: { id: true } },
+      },
     }),
     scoped.bulletinStream.findMany({
       orderBy: { createdAt: "asc" },
@@ -137,6 +142,7 @@ export default async function SettingsPage() {
       select: { bulletinEmail: true },
     }),
   ]);
+  const hasPassword = user.accounts.length > 0;
   const integrationsOn = targetsAllowed(capacity);
   const team = teamFeaturePlan();
   const ownerCount = members.filter((m) => m.role === "owner").length;
@@ -593,7 +599,14 @@ export default async function SettingsPage() {
             </div>
             <div className="pt-4">
               <h3 className="mb-3 text-[13px] font-medium">Change password</h3>
-              <ChangePasswordForm />
+              {hasPassword ? (
+                <ChangePasswordForm />
+              ) : (
+                <p className="text-fg-muted text-[13.5px]">
+                  You sign in with GitHub. To add a password, sign out and use{" "}
+                  <b className="text-fg font-medium">Forgot password?</b> with your email address.
+                </p>
+              )}
             </div>
           </Block>
         </div>

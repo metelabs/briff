@@ -56,15 +56,16 @@ What reaches the model, and what never does: [What leaves your server](PRIVACY.m
 
 ## GitHub
 
-| Variable                    | What it does                                                                                                                                             |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GITHUB_APP_ID`             | The GitHub App's id. The six `GITHUB_APP_*` values are all needed, on `web` and `worker`, or none.                                                       |
-| `GITHUB_APP_SLUG`           | The app's URL slug (`https://github.com/apps/<slug>`).                                                                                                   |
-| `GITHUB_APP_PRIVATE_KEY`    | The app's private key: `base64 -w0 key.pem`, or the PEM with `\n` for newlines.                                                                          |
-| `GITHUB_APP_WEBHOOK_SECRET` | Verifies the app's webhook deliveries.                                                                                                                   |
-| `GITHUB_APP_CLIENT_ID`      | The app's OAuth client: proves the installing user can access the installation.                                                                          |
-| `GITHUB_APP_CLIENT_SECRET`  | Secret of that OAuth client.                                                                                                                             |
-| `GITHUB_TOKEN`              | Optional fine-grained token (public repositories, read-only). Raises the limit for release feeds and security-advisory calls above 60 requests per hour. |
+| Variable                    | What it does                                                                                                                                               |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GITHUB_APP_ID`             | The GitHub App's id. The six `GITHUB_APP_*` values are all needed, on `web` and `worker`, or none.                                                         |
+| `GITHUB_APP_SLUG`           | The app's URL slug (`https://github.com/apps/<slug>`).                                                                                                     |
+| `GITHUB_APP_PRIVATE_KEY`    | The app's private key: `base64 -w0 key.pem`, or the PEM with `\n` for newlines.                                                                            |
+| `GITHUB_APP_WEBHOOK_SECRET` | Verifies the app's webhook deliveries.                                                                                                                     |
+| `GITHUB_APP_CLIENT_ID`      | The app's OAuth client: proves the installing user can access the installation.                                                                            |
+| `GITHUB_APP_CLIENT_SECRET`  | Secret of that OAuth client.                                                                                                                               |
+| `GITHUB_SIGN_IN`            | `true` shows "Continue with GitHub" on the sign-in page (default `false`). Set up the app first: [Sign in with GitHub](GITHUB-APP.md#sign-in-with-github). |
+| `GITHUB_TOKEN`              | Optional fine-grained token (public repositories, read-only). Raises the limit for release feeds and security-advisory calls above 60 requests per hour.   |
 
 How to create the app: [GitHub App setup](GITHUB-APP.md#runbook-create-the-app).
 
