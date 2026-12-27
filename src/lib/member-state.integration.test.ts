@@ -63,6 +63,14 @@ describe.skipIf(!url)("member state", () => {
 
     await alert("new", new Date("2026-10-23T08:00:00Z"));
     expect(await hasUnseenAlerts(db, orgId, userId, {})).toBe(true);
+
+    await markAlertsSeen(db, orgId, userId, new Date("2026-10-24T08:00:00Z"));
+    expect(await hasUnseenAlerts(db, orgId, userId, {})).toBe(false);
+    await withOrg(db, orgId).alert.updateMany({
+      where: { createdAt: new Date("2026-10-21T08:00:00Z") },
+      data: { reopenedAt: new Date("2026-10-25T08:00:00Z") },
+    });
+    expect(await hasUnseenAlerts(db, orgId, userId, {})).toBe(true);
   });
 
   it("shows onboarding once: skipping it or a repo in a stream ends it", async () => {

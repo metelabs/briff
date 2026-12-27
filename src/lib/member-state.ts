@@ -16,12 +16,16 @@ export function needsOnboarding(includedRepos: number, onboardedAt: Date | null)
 }
 
 /**
- * Alerts behind the top bar's dot: new-kind alerts created after the member last opened
- * /alerts (every new-kind alert before the first visit). Backlog alerts never light it.
+ * Alerts behind the top bar's dot: new-kind alerts created, or back after a fix, since the member last
+ * opened /alerts (every new-kind alert before the first visit). Backlog alerts never light it.
  */
 export function unseenAlertsWhere(alertsSeenAt: Date | null): Prisma.AlertWhereInput {
   return alertsSeenAt
-    ? { kind: "new", resolvedAt: null, createdAt: { gt: alertsSeenAt } }
+    ? {
+        kind: "new",
+        resolvedAt: null,
+        OR: [{ createdAt: { gt: alertsSeenAt } }, { reopenedAt: { gt: alertsSeenAt } }],
+      }
     : { kind: "new", resolvedAt: null };
 }
 

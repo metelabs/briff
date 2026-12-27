@@ -707,6 +707,9 @@ model Alert {
   resolvedAt  DateTime?
   // What resolved it (shown on Alerts → Resolved); null on rows resolved before this was kept.
   resolvedBy  AlertResolvedBy?
+  // Set when an upload brought a resolved advisory back and members are told again
+  // (src/lib/scan/ingest.ts); the alert is then pending delivery like a new one.
+  reopenedAt  DateTime?
   createdAt   DateTime  @default(now())
 
   @@unique([advisoryId, repoId])

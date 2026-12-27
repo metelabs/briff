@@ -313,9 +313,13 @@ export async function bulletinJobs(
     }));
 }
 
-/** The batch id: the same alert set is one batch, so a retried enqueue posts nothing twice. */
-export function alertBatchId(alertIds: readonly string[]): string {
-  return `alerts-${sha256Hex([...alertIds].sort().join(",")).slice(0, 24)}`;
+/**
+ * The batch id: the same alert set is one batch, so a retried enqueue posts nothing twice. An alert
+ * that came back after a fix counts as another one.
+ */
+export function alertBatchId(alerts: readonly { id: string; reopenedAt?: Date | null }[]): string {
+  const keys = alerts.map((a) => (a.reopenedAt ? `${a.id}@${a.reopenedAt.toISOString()}` : a.id));
+  return `alerts-${sha256Hex(keys.sort().join(",")).slice(0, 24)}`;
 }
 
 /** One job per enabled alert target whose stream (or every stream) has a repo of the batch. */
@@ -330,11 +334,11 @@ export async function alertJobs(
   if (targets.length === 0) return [];
   const scoped = withOrg(db, orgId);
   const streamIds = [...new Set(targets.flatMap((t) => (t.streamId ? [t.streamId] : [])))];
-  const alertRepos = await scoped.alert.findMany({
+  const alerts = await scoped.alert.findMany({
     where: { id: { in: [...alertIds] } },
-    select: { repoId: true },
+    select: { id: true, repoId: true, reopenedAt: true },
   });
-  const repoIds = new Set(alertRepos.map((a) => a.repoId));
+  const repoIds = new Set(alerts.map((a) => a.repoId));
   const covered = new Set(
     streamIds.length === 0
       ? []
@@ -345,7 +349,7 @@ export async function alertJobs(
           })
         ).map((r) => r.streamId)
   );
-  const batchId = alertBatchId(alertIds);
+  const batchId = alertBatchId(alerts);
   return targets
     .filter((t) => t.streamId === null || covered.has(t.streamId))
     .map((t) => ({

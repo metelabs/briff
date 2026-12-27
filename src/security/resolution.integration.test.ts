@@ -12,7 +12,7 @@ import type { OsvHit, OsvQuery, OsvVuln } from "@/sources/osv";
 
 // OSV and SMTP are stubbed as in scan.integration.test.ts.
 const osv = vi.hoisted(() => ({ vulns: new Map<string, { pkg: string; vuln: unknown }>() }));
-const sent = vi.hoisted(() => [] as { to: string }[]);
+const sent = vi.hoisted(() => [] as { to: string; text: string }[]);
 
 vi.mock("@/sources/osv", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/sources/osv")>();
@@ -35,7 +35,7 @@ vi.mock("@/sources/osv", async (importOriginal) => {
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => ({ host: "h", port: 587, user: "u", pass: "p", from: "f@example.com" }),
   sendMail: async (msg: MailMessage) => {
-    sent.push({ to: msg.to });
+    sent.push({ to: msg.to, text: msg.text });
     return { status: "sent", messageId: "m" };
   },
 }));
@@ -143,6 +143,47 @@ describe.skipIf(!url)("alerts resolve on a newer scan", () => {
     const [back] = await ingestScan(db, orgId, upload("4.17.19"));
     expect(back).toMatchObject({ alertsResolved: 0, alertsReopened: 1 });
     expect(await alertOf(orgId)).toMatchObject({ resolvedAt: null, resolvedBy: null });
+    // Mailed moments ago: a repo switching back and forth does not mail on every scan.
+    expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
+    const before = sent.length;
+    await run();
+    expect(sent).toHaveLength(before);
+  });
+
+  it("leaves a backlog alert nobody was mailed about in the first-scan summary", async () => {
+    await ingestScan(db, orgId, upload("4.17.21"));
+    await withOrg(db, orgId).alert.updateMany({ data: { kind: "backlog", deliveredAt: null } });
+    await ingestScan(db, orgId, upload("4.17.19"));
+    expect(
+      await withOrg(db, orgId).alert.findFirstOrThrow({ where: { advisory: { osvId } } })
+    ).toMatchObject({ kind: "backlog", resolvedAt: null, deliveredAt: null, reopenedAt: null });
+  });
+
+  it("mails an advisory that comes back a week or more after its last mail, once", async () => {
+    const mailed = () => sent.filter((m) => m.to === email);
+    await ingestScan(db, orgId, upload("4.17.21"));
+    await withOrg(db, orgId).alert.updateMany({
+      data: {
+        kind: "backlog",
+        deliveredAt: new Date(Date.now() - 8 * 86_400_000),
+        reviewedAt: new Date(),
+      },
+    });
+    const before = mailed().length;
+    await ingestScan(db, orgId, upload("4.17.19"));
+    expect(
+      await withOrg(db, orgId).alert.findFirstOrThrow({ where: { advisory: { osvId } } })
+    ).toMatchObject({
+      kind: "new",
+      deliveredAt: null,
+      reviewedAt: null,
+      reopenedAt: expect.any(Date),
+    });
+    await run();
+    await run();
+    expect(mailed()).toHaveLength(before + 1);
+    expect(mailed().at(-1)?.text).toContain(`${repoName} (4.17.19, back after a fix)`);
+    expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
   });
 
   it("records the covered packages of an older advisory even when OSV no longer answers with it", async () => {

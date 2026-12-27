@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { backlogNote, NO_MODEL } from "@/pipeline/bulletin-model";
 import { CONDENSED_NOTE, type BulletinView, type BulletinViewItem } from "@/pipeline/bulletin-view";
 
-import { renderSecurityAlertEmail, renderUrgentEmail } from "./alert-email";
+import { ALERT_DETAIL_LIMIT, renderSecurityAlertEmail, renderUrgentEmail } from "./alert-email";
 import { bulletinPageUrl, isCommand, kickerLine, renderBulletinEmail } from "./bulletin-email";
 import { strings } from "@/lib/i18n";
 
@@ -310,6 +310,25 @@ describe("alert emails", () => {
     expect(email.subject).toBe("Briff · security: next");
     const text = email.text;
     expect(text.indexOf("* next · HIGH")).toBeLessThan(text.indexOf("The first scan of 1 repo"));
+  });
+
+  it("says which repos an advisory came back to, in the short list too", () => {
+    const groups = Array.from({ length: ALERT_DETAIL_LIMIT + 1 }, (_, i) => ({
+      osvId: `GHSA-${i}`,
+      packageName: `pkg-${i}`,
+      summary: null,
+      severity: "HIGH",
+      affected: [],
+      fallbackFixed: "2.0.0",
+      repos: [{ name: `repo-${i}`, installedVersion: "1.0.0", direct: true, back: true }],
+    }));
+    const { html, text } = renderSecurityAlertEmail("en", groups);
+    for (const part of [html, text]) {
+      expect(part.match(/repo-\d+ \(1\.0\.0, back after a fix\)/g)).toHaveLength(
+        ALERT_DETAIL_LIMIT
+      );
+      expect(part.match(/repo-\d+ \(back after a fix\)/g)).toHaveLength(1);
+    }
   });
 
   it("names the package in the subject and lists repos and the fix", () => {

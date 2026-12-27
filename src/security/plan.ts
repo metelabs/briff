@@ -256,6 +256,8 @@ export interface AlertGroupRepo {
   name: string;
   installedVersion: string;
   direct: boolean;
+  /** The repo had moved past the advisory, and an affected version is back. */
+  back?: boolean;
 }
 
 export interface AlertGroup {
@@ -310,7 +312,7 @@ export interface TransitivePackageGroup {
   severity: string | null;
   /** Most severe first. */
   osvIds: string[];
-  repos: { name: string; installedVersion: string }[];
+  repos: { name: string; installedVersion: string; back?: boolean }[];
 }
 
 /**
@@ -335,15 +337,23 @@ export function splitTransitive(groups: AlertGroup[]): {
         severityRank(b.severity) - severityRank(a.severity) || a.osvId.localeCompare(b.osvId)
     );
     const repos = new Map<string, string>();
+    const back = new Set<string>();
     for (const g of sorted)
-      for (const r of g.repos) if (!repos.has(r.name)) repos.set(r.name, r.installedVersion);
+      for (const r of g.repos) {
+        if (!repos.has(r.name)) repos.set(r.name, r.installedVersion);
+        if (r.back) back.add(r.name);
+      }
     return {
       packageName,
       severity: sorted[0].severity,
       osvIds: sorted.map((g) => g.osvId),
       repos: [...repos.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
-        .map(([name, installedVersion]) => ({ name, installedVersion })),
+        .map(([name, installedVersion]) => ({
+          name,
+          installedVersion,
+          ...(back.has(name) && { back: true }),
+        })),
     };
   });
   transitive.sort(

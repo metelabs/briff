@@ -16,7 +16,7 @@ describe("unseenAlertsWhere", () => {
     expect(unseenAlertsWhere(seen)).toEqual({
       kind: "new",
       resolvedAt: null,
-      createdAt: { gt: seen },
+      OR: [{ createdAt: { gt: seen } }, { reopenedAt: { gt: seen } }],
     });
   });
 

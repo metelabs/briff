@@ -80,6 +80,7 @@ const STRINGS = {
       "Kötü amaçlı sürüm: hemen kaldır, sonra kurulduğu makinelerin ve CI'ın okuyabildiği tüm anahtarları yenile.",
     alert_more: (n: number) => `${n} uyarı daha:`,
     alert_transitive_title: "Dolaylı bağımlılıklar",
+    alert_back: "yeniden kurulu",
     alert_transitive_note: "Başka paketler üzerinden geliyorlar; onları çeken paketleri güncelle.",
     first_scan_subject: (n: number) => `ilk tarama: bilinen ${n} uyarı`,
     first_scan_intro: (repos: number, n: number, severe: number) =>
@@ -184,6 +185,7 @@ const STRINGS = {
     /** Heads the list of the remaining advisories in the alert email. */
     alert_more: (n: number) => `${n} more advisories:`,
     alert_transitive_title: "Transitive dependencies",
+    alert_back: "back after a fix",
     alert_transitive_note:
       "These come in through other packages; update the packages that pull them in.",
     first_scan_subject: (n: number) => `first scan: ${n} known advisories`,

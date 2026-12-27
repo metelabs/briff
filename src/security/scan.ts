@@ -528,7 +528,8 @@ export async function securityScan({
       select: { id: true, advisoryId: true, repoId: true, resolvedAt: true },
     });
     // OSV says a resolved pair is affected again (the advisory's ranges grew, or the
-    // ingest check could not see it): the alert is open again, without a second email.
+    // ingest check could not see it): the alert is open again, without a second email. An
+    // upload that brings the version back is told again (ingest.ts).
     const atRiskKeys = new Set(
       orgMatches.flatMap((m) =>
         m.advisoryIds.flatMap((advisoryId) =>
@@ -634,6 +635,7 @@ export async function securityScan({
             repoId: true,
             advisoryId: true,
             kind: true,
+            reopenedAt: true,
             repo: { select: { name: true, included: true } },
             advisory: {
               select: {
@@ -707,6 +709,7 @@ export async function securityScan({
                 : `${dep.name}@${dep.version}`
               : "?",
             direct: dep?.direct ?? false,
+            back: alert.reopenedAt !== null,
           });
           groups.set(adv.osvId, group);
         }
