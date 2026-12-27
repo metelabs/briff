@@ -63,6 +63,7 @@ export function subscriptionData(f: SubscriptionFixture): ISubscriptionNotificat
       f.status === "canceled" ? null : { starts_at: "2026-11-02T10:00:00.000Z", ends_at: end },
     billing_cycle: { interval: terms.interval, frequency: 1 },
     scheduled_change: f.scheduledChange ?? null,
+    consent_requirements: null,
     items: [
       {
         status: "active",

@@ -37,7 +37,10 @@ function pullRequestRuns(files: readonly string[]): boolean {
 /** A push runs when it targets a listed branch and changes a listed path. */
 function pushRuns(branch: string, files: readonly string[]): boolean {
   const push = triggers.push;
-  if (!push?.branches?.includes(branch)) return false;
+  const listed = push?.branches?.some((b) =>
+    b.endsWith("/**") ? branch.startsWith(b.slice(0, -2)) : b === branch
+  );
+  if (!push || !listed) return false;
   return files.some((f) => push.paths?.includes(f) ?? true);
 }
 
@@ -61,8 +64,9 @@ describe("CI workflow triggers", () => {
     expect(pullRequestRuns([".github/workflows/ci.yml"])).toBe(true);
   });
 
-  it("checks a dependency-only change on main after the merge", () => {
+  it("checks a dependency-only change on Dependabot's branch and on main after the merge", () => {
     expect(pullRequestRuns(["package.json", "package-lock.json"])).toBe(false);
+    expect(pushRuns("dependabot/npm_and_yarn/minor-1", ["package-lock.json"])).toBe(true);
     expect(pushRuns("main", ["package.json", "package-lock.json"])).toBe(true);
     expect(pushRuns("main", ["package-lock.json"])).toBe(true);
     expect(pushRuns("main", ["src/app/page.tsx"])).toBe(false);
