@@ -90,7 +90,7 @@ export function appJwt(appId: string, privateKey: string, now: Date = new Date()
 
 const installationSchema = z.object({
   id: z.number(),
-  account: z.object({ login: z.string(), type: z.string() }).nullable(),
+  account: z.object({ id: z.number(), login: z.string(), type: z.string() }).nullable(),
   suspended_at: z.string().nullable().optional(),
 });
 export type GithubInstallationInfo = z.infer<typeof installationSchema>;
@@ -243,22 +243,46 @@ export async function exchangeOAuthCode(
   return body.access_token;
 }
 
-/** Installation ids the signed-in GitHub user can access. */
-export async function userInstallationIds(http: Http, userToken: string): Promise<string[]> {
-  const pageSchema = z.object({
-    total_count: z.number(),
-    installations: z.array(z.object({ id: z.number() })),
-  });
-  const ids: string[] = [];
-  for (let page = 1; page <= MAX_PAGES; page++) {
-    const body = await getJson(
-      http,
-      `/user/installations?per_page=${PAGE}&page=${page}`,
-      userToken,
-      pageSchema
-    );
-    ids.push(...body.installations.map((i) => String(i.id)));
-    if (body.installations.length < PAGE || ids.length >= body.total_count) break;
+const userReposSchema = z.object({
+  total_count: z.number(),
+  repositories: z.array(z.object({ id: z.number() })),
+});
+
+/**
+ * Whether the signed-in GitHub user may connect the installation. Being listed in
+ * `GET /user/installations` is not enough: read access to one repo of an organisation puts it
+ * there, while linking shows every repo of the installation. So a personal account's
+ * installation needs that account itself, an organisation's a user who can see all its repos
+ * (telling owners apart would need the "Members" permission, which the app does not ask for).
+ */
+export async function userControlsInstallation(
+  http: Http,
+  args: { userToken: string; appJwt: string; installation: GithubInstallationInfo }
+): Promise<boolean> {
+  const { userToken, installation } = args;
+  if (!installation.account) return false;
+  if (installation.account.type === "User") {
+    const user = await getJson(http, "/user", userToken, z.object({ id: z.number() }));
+    return user.id === installation.account.id;
   }
-  return ids;
+  const visible = async () => {
+    try {
+      return await getJson(
+        http,
+        `/user/installations/${installation.id}/repositories?per_page=1`,
+        userToken,
+        userReposSchema
+      );
+    } catch (err) {
+      if (err instanceof GithubRateLimitError || !(err instanceof GithubApiError)) throw err;
+      if (err.status === 403 || err.status === 404) return null;
+      throw err;
+    }
+  };
+  const seen = await visible();
+  if (!seen || seen.total_count === 0) return false;
+  const { token } = await createInstallationToken(http, args.appJwt, String(installation.id));
+  const all = await getJson(http, "/installation/repositories?per_page=1", token, userReposSchema);
+  // The user's list is a subset of the installation's, so equal counts mean the same repos.
+  return seen.total_count === all.total_count;
 }

@@ -67,8 +67,9 @@ one-time OAuth check is used once and dropped. What leaves Briff afterwards is l
 - **Setup URL** `/api/github/setup?installation_id=…&setup_action=…&state=…`: checks the state
   against the signed-in member. The installation id in the URL proves nothing (anyone can
   type one), so a new installation goes through the app's OAuth once: `/api/github/callback`
-  exchanges the code and links the installation only if `GET /user/installations` for that
-  GitHub user contains it. An installation belongs to exactly one Briff org
+  exchanges the code and links the installation only for a GitHub user who controls it: the
+  account itself for a personal account, a user who can see every repo of the installation for an
+  organisation (access to some of them is refused). An installation belongs to exactly one Briff org
   (`GithubInstallation.installationId` is unique). A change of repo selection on an
   installation already linked to your org ("Redirect on update") only shows a confirmation;
   the `installation_repositories` webhook scans the added repos, so they are scanned once.
