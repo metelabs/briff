@@ -112,6 +112,9 @@ export async function queryOsvBatchHits(
       body: JSON.stringify({ queries: slice.map(osvQueryOf) }),
       timeoutMs: 30_000,
     });
+    // Answers are matched to queries by position: a short list would clear the wrong packages.
+    if (res.results.length !== slice.length)
+      throw new Error(`osv: ${res.results.length} answers for ${slice.length} queries`);
     for (const [index, result] of res.results.entries()) {
       const records = [...(result.vulns ?? [])];
       let token = result.next_page_token;
@@ -225,6 +228,14 @@ function rangesFor(vuln: OsvVuln, packageName: string, ecosystem: Ecosystem): Os
   return converted.some((range) => range.type === "ECOSYSTEM") ? ranges : converted;
 }
 
+/**
+ * Whether a record's ids name a malicious release (OSV's `MAL-` database) rather than a flaw in an
+ * honest one: updating is not enough, what it could read has to be replaced.
+ */
+export function isMalware(ids: readonly unknown[]): boolean {
+  return ids.some((id) => typeof id === "string" && id.startsWith("MAL-"));
+}
+
 /** LOW/MODERATE/HIGH/CRITICAL for a label (GitHub's, or MEDIUM); null for anything else. */
 export function severityLevelOf(label: string | null | undefined): SeverityLevel | null {
   const word = label?.trim().toUpperCase();
@@ -243,6 +254,8 @@ const VECTOR_ORDER = ["CVSS_V4", "CVSS_V3"];
  * score of its CVSS 4.0 or 3.x vector in GitHub's bands, else null (an alias may know it).
  */
 export function severityOf(vuln: OsvVuln): SeverityLevel | null {
+  // These records carry no score: the release itself is the attack.
+  if (isMalware([vuln.id, ...(vuln.aliases ?? [])])) return "CRITICAL";
   const label = severityLevelOf(vuln.database_specific?.severity);
   if (label) return label;
   const vectors = [...(vuln.severity ?? [])].sort((a, b) => rank(a.type) - rank(b.type));

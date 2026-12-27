@@ -267,6 +267,8 @@ export interface AlertGroup {
   severity: string | null;
   affected: OsvRange[];
   fallbackFixed: string | null;
+  /** The release itself is malicious (isMalware). */
+  malware?: boolean;
   repos: AlertGroupRepo[];
 }
 
@@ -314,7 +316,8 @@ export interface TransitivePackageGroup {
 /**
  * Advisories with at least one direct repo stay one group each (they get a fix);
  * transitive-only ones are merged per package, since the fix is an update of whatever
- * pulls the package in, which the dependency rows do not record.
+ * pulls the package in, which the dependency rows do not record. A malicious release keeps its own
+ * block however it got in: it ran on install.
  */
 export function splitTransitive(groups: AlertGroup[]): {
   direct: AlertGroup[];
@@ -323,7 +326,7 @@ export function splitTransitive(groups: AlertGroup[]): {
   const direct: AlertGroup[] = [];
   const byPackage = new Map<string, AlertGroup[]>();
   for (const g of groups) {
-    if (g.repos.some((r) => r.direct)) direct.push(g);
+    if (g.malware || g.repos.some((r) => r.direct)) direct.push(g);
     else byPackage.set(g.packageName, [...(byPackage.get(g.packageName) ?? []), g]);
   }
   const transitive = [...byPackage.entries()].map(([packageName, list]) => {
@@ -354,6 +357,7 @@ export function splitTransitive(groups: AlertGroup[]): {
 export function sortGroups(groups: AlertGroup[]): AlertGroup[] {
   return [...groups].sort(
     (a, b) =>
+      Number(b.malware ?? false) - Number(a.malware ?? false) ||
       Number(b.repos.some((r) => r.direct)) - Number(a.repos.some((r) => r.direct)) ||
       severityRank(b.severity) - severityRank(a.severity) ||
       a.packageName.localeCompare(b.packageName)

@@ -1,7 +1,7 @@
 import semver from "semver";
 
 import { severityLabel, severityRank } from "@/security/plan";
-import { affectedInstalls, fixedVersionFor, type OsvRange } from "@/sources/osv";
+import { affectedInstalls, fixedVersionFor, isMalware, type OsvRange } from "@/sources/osv";
 
 import { declarationOf, mergeFixedLists, type AlertRow } from "./alert-rows";
 import { asEcosystem, type Ecosystem, type PackageManager } from "@scan/ecosystems";
@@ -59,6 +59,7 @@ export interface AlertGroupRow extends AlertRow {
 
 export interface FixWording {
   noLineFix: string;
+  malware: string;
   fixedIn: string;
   transitive: string;
 }
@@ -194,6 +195,8 @@ export function alertGroupsOf(
     /** Affected versions repos have only transitively (shown on the `npm ls` line). */
     transitiveFixes: RepoFix[];
     unknownRepos: Set<string>;
+    /** Repos with a malicious release of the package. */
+    malwareRepos: Set<string>;
     installedKnown: boolean;
   }
   const groups = new Map<string, Acc>();
@@ -211,6 +214,7 @@ export function alertGroupsOf(
       repoFixes: [],
       transitiveFixes: [],
       unknownRepos: new Set(),
+      malwareRepos: new Set(),
       installedKnown: false,
     };
     g.advisories.set(r.advisory.osvId, {
@@ -221,6 +225,8 @@ export function alertGroupsOf(
       fallback: r.advisory.fixedVersion,
     });
     g.allRepos.add(r.repo.name);
+    const aliases = Array.isArray(r.advisory.aliases) ? r.advisory.aliases : [];
+    if (isMalware([r.advisory.osvId, ...aliases])) g.malwareRepos.add(r.repo.name);
     const ranges = r.advisory.affected as OsvRange[];
     if (r.installedVersions.length === 0) {
       // No dependency row: the relation is unknown and treated as direct, without a fix.
@@ -286,7 +292,11 @@ export function alertGroupsOf(
       }
       const direct = [...g.directRepos].sort();
       const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r)).sort();
-      const fixes = [
+      const malware = [...g.malwareRepos].sort();
+      const fixes: AlertFixLine[] = [
+        ...(malware.length > 0
+          ? [{ repos: malware, command: null, text: wording.malware, installs: [] }]
+          : []),
         ...directFixes(
           packageName,
           g.ecosystem,
@@ -319,6 +329,8 @@ export function alertGroupsOf(
             ]
           : []),
       ];
+      const shownFixes =
+        malware.length > 0 ? fixes.filter((f) => f.text !== wording.noLineFix) : fixes;
       return {
         packageName,
         ...(g.ecosystem && g.ecosystem !== "npm" ? { ecosystem: g.ecosystem } : {}),
@@ -331,7 +343,7 @@ export function alertGroupsOf(
           aliases,
         })),
         repos: [...g.allRepos].sort(),
-        fixes,
+        fixes: shownFixes,
       };
     })
     .sort(

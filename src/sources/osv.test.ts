@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { mixedVuln } from "@/security/__fixtures__/osv-mixed";
 
@@ -10,8 +10,10 @@ import {
   comparableRange,
   fixedVersionFor,
   isAffected,
+  isMalware,
   osvQueryOf,
   osvVulnSchema,
+  queryOsvBatch,
   severityOf,
   toAdvisoryFields,
 } from "./osv";
@@ -301,5 +303,25 @@ it("queries Hex advisories with the registry package rather than its Mix alias",
   expect(osvQueryOf({ name: "plug", version: "1.10.0", ecosystem: "Hex" })).toEqual({
     package: { name: "plug", ecosystem: "Hex" },
     version: "1.10.0",
+  });
+});
+
+describe("malicious releases", () => {
+  it("are critical although the record carries no score", () => {
+    const record = { modified: "2026-01-01T00:00:00Z" };
+    expect(severityOf(osvVulnSchema.parse({ ...record, id: "MAL-2026-1" }))).toBe("CRITICAL");
+    expect(
+      severityOf(osvVulnSchema.parse({ ...record, id: "GHSA-1", aliases: ["MAL-2026-1"] }))
+    ).toBe("CRITICAL");
+    expect(isMalware(["GHSA-1", null, "CVE-2026-1"])).toBe(false);
+  });
+});
+
+describe("queryOsvBatch", () => {
+  it("refuses an answer that does not cover every query", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ results: [{}] }));
+    const query = { name: "a", version: "1.0.0" };
+    await expect(queryOsvBatch([query, query])).rejects.toThrow("1 answers for 2 queries");
+    vi.unstubAllGlobals();
   });
 });

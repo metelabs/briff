@@ -240,6 +240,15 @@ describe("splitTransitive", () => {
     repos: [{ name: repo, installedVersion: "1.0.0", direct }],
   });
 
+  it("keeps a malicious release in its own block, first, however it got in", () => {
+    const { direct, transitive } = splitTransitive([
+      group("G3", "next", "CRITICAL", true),
+      { ...group("MAL-2026-1", "left-pad-pro", "CRITICAL", false), malware: true },
+    ]);
+    expect(direct.map((g) => g.osvId)).toEqual(["MAL-2026-1", "G3"]);
+    expect(transitive).toEqual([]);
+  });
+
   it("keeps direct advisories one each and merges transitive-only ones per package", () => {
     const { direct, transitive } = splitTransitive([
       group("G1", "undici", "LOW", false, "briff"),

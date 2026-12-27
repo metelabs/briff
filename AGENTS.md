@@ -516,6 +516,9 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     `database_specific.severity`, else the CVSS 4.0 / 3.x base score (`src/security/cvss.ts`,
     FIRST formulas) in GitHub's bands, else an alias's level. Readers go through
     `severityLevel`/`severityLabel` ("UNKNOWN", never empty).
+  - A `MAL-` record (`isMalware`) is a malicious release: always CRITICAL, its own block in the email even
+    when transitive, and its advice is to remove it and replace secrets, never an update alone.
+  - One org's failure is logged and the others still get their alerts; the run fails at the end.
   - Only `ECOSYSTEM`/`SEMVER` ranges place installs and name fixes; `GIT` ranges (commit hashes) are
     dropped in `rangesFor`.
   - `Alert.kind`: `backlog` when the repo had no security scan since it was (re-)added

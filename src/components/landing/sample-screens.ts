@@ -117,6 +117,7 @@ export function sampleAlerts(): AlertPackageGroup[] {
     ],
     {
       noLineFix: "no fix on the installed release line",
+      malware: "",
       fixedIn: "Fixed in",
       transitive: "update the packages that pull it in",
     }

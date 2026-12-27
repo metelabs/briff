@@ -4,6 +4,7 @@ import { alertGroupsOf, severityTotals, type AlertGroupRow } from "./alert-group
 
 const wording = {
   noLineFix: "no fix on the installed release line",
+  malware: "malicious release",
   fixedIn: "Fixed in",
   transitive: "update the packages that pull it in",
 };
@@ -270,6 +271,22 @@ describe("alertGroupsOf for PyPI", () => {
       [["acme/jobs"], "uv add acme-http==2.32.0"],
       [["acme/worker"], "uv tree --invert --package acme-http"],
     ]);
+  });
+});
+
+describe("alertGroupsOf with a malicious release", () => {
+  it("says to remove it first, in place of a missing fix", () => {
+    const [g] = alertGroupsOf(
+      [
+        row("acme/shop", "evil", "MAL-2026-1", {
+          severity: "CRITICAL",
+          installed: ["1.0.1"],
+          direct: true,
+        }),
+      ],
+      wording
+    );
+    expect(g.fixes.map((f) => [f.repos, f.text])).toEqual([[["acme/shop"], "malicious release"]]);
   });
 });
 

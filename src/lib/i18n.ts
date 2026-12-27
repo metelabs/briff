@@ -76,6 +76,8 @@ const STRINGS = {
     repos: "Repolar",
     transitive: "dolaylı",
     no_fix: "henüz düzeltme yok",
+    malware_fix:
+      "Kötü amaçlı sürüm: hemen kaldır, sonra kurulduğu makinelerin ve CI'ın okuyabildiği tüm anahtarları yenile.",
     alert_more: (n: number) => `${n} uyarı daha:`,
     alert_transitive_title: "Dolaylı bağımlılıklar",
     alert_transitive_note: "Başka paketler üzerinden geliyorlar; onları çeken paketleri güncelle.",
@@ -177,6 +179,8 @@ const STRINGS = {
     repos: "Repos",
     transitive: "transitive",
     no_fix: "no fix yet",
+    malware_fix:
+      "Malicious release: remove it now, then replace every secret that the machines and CI runs that installed it could read.",
     /** Heads the list of the remaining advisories in the alert email. */
     alert_more: (n: number) => `${n} more advisories:`,
     alert_transitive_title: "Transitive dependencies",
