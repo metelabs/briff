@@ -68,3 +68,20 @@ export function withClientIp(headers: Headers): Headers {
   result.delete("cf-connecting-ip");
   return result;
 }
+
+/**
+ * The request with `withClientIp` headers. Built from its parts: Next.js hands route handlers a
+ * Proxy, and `new Request(proxy)` throws on the private fields it cannot reach.
+ */
+export function requestWithClientIp(request: Request): Request {
+  const init: RequestInit & { duplex?: "half" } = {
+    method: request.method,
+    headers: withClientIp(request.headers),
+    signal: request.signal,
+  };
+  if (request.body) {
+    init.body = request.body;
+    init.duplex = "half";
+  }
+  return new Request(request.url, init);
+}

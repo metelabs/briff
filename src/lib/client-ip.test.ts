@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { clientIp, withClientIp } from "./client-ip";
+import { clientIp, requestWithClientIp, withClientIp } from "./client-ip";
 
 const h = (values: Record<string, string>) => new Headers(values);
 
@@ -35,5 +35,38 @@ describe("clientIp", () => {
     expect(result.get("x-real-ip")).toBe("198.51.100.7");
     expect(result.get("cf-connecting-ip")).toBeNull();
     expect(result.get("cookie")).toBe("a=b");
+  });
+});
+
+describe("requestWithClientIp", () => {
+  // What Next.js passes to a route handler: a Proxy with methods bound to the real request.
+  const asNext = (request: Request) =>
+    new Proxy(request, {
+      get(target, key) {
+        const value: unknown = Reflect.get(target, key, target);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+
+  it("copies method, URL and body of the request Next.js passes in", async () => {
+    const request = asNext(
+      new Request("https://app.example.com/api/auth/sign-in/email?a=1", {
+        method: "POST",
+        headers: { "content-type": "application/json", cookie: "a=b", "x-real-ip": "192.0.2.1" },
+        body: JSON.stringify({ email: "ada@example.com" }),
+      })
+    );
+    const copy = requestWithClientIp(request);
+    expect(copy.method).toBe("POST");
+    expect(copy.url).toBe("https://app.example.com/api/auth/sign-in/email?a=1");
+    expect(copy.headers.get("cookie")).toBe("a=b");
+    expect(copy.headers.get("x-real-ip")).toBe("192.0.2.1");
+    expect(await copy.json()).toEqual({ email: "ada@example.com" });
+  });
+
+  it("copies a GET without a body", () => {
+    const copy = requestWithClientIp(asNext(new Request("https://app.example.com/api/auth/ok")));
+    expect(copy.method).toBe("GET");
+    expect(copy.body).toBeNull();
   });
 });
