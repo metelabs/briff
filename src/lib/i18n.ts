@@ -82,6 +82,8 @@ const STRINGS = {
     alert_transitive_title: "Dolaylı bağımlılıklar",
     alert_back: "yeniden kurulu",
     exploited: "SALDIRILARDA KULLANILIYOR",
+    alert_transitive_fix: (fixed: string | null) =>
+      `onu çeken paketi güncelle${fixed ? ` (düzeltilen sürüm: ${fixed})` : ""}`,
     alert_transitive_note: "Başka paketler üzerinden geliyorlar; onları çeken paketleri güncelle.",
     first_scan_subject: (n: number) => `ilk tarama: bilinen ${n} uyarı`,
     first_scan_intro: (repos: number, n: number, severe: number) =>
@@ -188,6 +190,8 @@ const STRINGS = {
     alert_transitive_title: "Transitive dependencies",
     alert_back: "back after a fix",
     exploited: "EXPLOITED IN ATTACKS",
+    alert_transitive_fix: (fixed: string | null) =>
+      `update the package that pulls it in${fixed ? ` (fixed in ${fixed})` : ""}`,
     alert_transitive_note:
       "These come in through other packages; update the packages that pull them in.",
     first_scan_subject: (n: number) => `first scan: ${n} known advisories`,

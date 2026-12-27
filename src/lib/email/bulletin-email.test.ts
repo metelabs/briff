@@ -336,6 +336,7 @@ describe("alert emails", () => {
     // Before every other one, though only other packages pull it in.
     expect(text.indexOf("deep-used")).toBeLessThan(text.indexOf("critical-one"));
     expect(text).toContain("garden (1.0.0, transitive)");
+    expect(text).toContain("To do: update the package that pulls it in (fixed in 2.0.0)");
     expect(html.match(/EXPLOITED IN ATTACKS/g)).toHaveLength(2);
   });
 

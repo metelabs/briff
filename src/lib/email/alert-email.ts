@@ -73,7 +73,14 @@ export function renderSecurityAlertEmail(
       .join(", ");
   const repoNames = (g: AlertGroup) =>
     g.repos.map((r) => (r.back ? `${r.name} (${t.alert_back})` : r.name)).join(", ");
-  const fixText = (g: AlertGroup) => (g.malware ? t.malware_fix : (fixedFor(g) ?? t.no_fix));
+  const pulledIn = (g: AlertGroup) => !g.malware && !g.repos.some((r) => r.direct);
+  const fixText = (g: AlertGroup) =>
+    g.malware
+      ? t.malware_fix
+      : pulledIn(g)
+        ? t.alert_transitive_fix(fixedFor(g))
+        : (fixedFor(g) ?? t.no_fix);
+  const fixLabel = (g: AlertGroup) => (g.malware || pulledIn(g) ? t.todo : t.fixed);
   const transitiveRepos = (g: TransitivePackageGroup) =>
     g.repos
       .map((r) => `${r.name} (${r.installedVersion}${r.back ? `, ${t.alert_back}` : ""})`)
@@ -95,7 +102,7 @@ export function renderSecurityAlertEmail(
 <div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:15px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${severityHtml(g)}</div>
 ${g.summary ? `<div class="b-text" style="font-size:15px;line-height:1.5;color:${C.text};margin:8px 0 0;">${esc(g.summary.slice(0, 400))}</div>` : ""}
 ${meta(t.repos, repoText(g))}
-${meta(g.malware ? t.todo : t.fixed, fixText(g))}
+${meta(fixLabel(g), fixText(g))}
 <div style="font-size:13px;margin:8px 0 0;font-family:${MONO};">${link(osvLink(g.osvId), g.osvId)}</div>
 </div>`;
     })
@@ -157,7 +164,7 @@ ${firstScanHtml}`,
       `* ${g.packageName} · ${severityText(g)}`,
       ...(g.summary ? [`  ${g.summary.slice(0, 400)}`] : []),
       `  ${t.repos}: ${repoText(g)}`,
-      `  ${g.malware ? t.todo : t.fixed}: ${fixText(g)}`,
+      `  ${fixLabel(g)}: ${fixText(g)}`,
       `  ${osvLink(g.osvId)}`,
       "",
     ]),

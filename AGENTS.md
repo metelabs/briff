@@ -555,7 +555,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     `/bulletins`) in the same run's email, then they are marked delivered (`splitPending`,
     `backlogSummary`).
   - In the email, advisories with a direct repo are one block each with their fix; transitive-only
-    ones are grouped per package under "Transitive dependencies", labelled, without a fix.
+    ones are grouped per package under "Transitive dependencies", labelled, without a fix; an exploited one gets a block at the top that says to update what pulls it in.
   - `deliveredAt` is set once an email covered the alert (SMTP missing or failing → retried next run;
     stale ones are dropped). Nothing is sent twice.
 - refresh-packages looks up at most 2500 packages a run (`packagesToRefresh`, `src/sources/refresh-plan.ts`):
