@@ -319,6 +319,13 @@ describe.skipIf(!url)("invite flow through the Server Actions", () => {
       expect(await db().orgInvite.count({ where: { orgId } })).toBe(0);
 
       await db().org.update({ where: { id: orgId }, data: { plan: "pro" } });
+      expect(
+        await mod.members.inviteMemberAction(
+          { ok: true, message: null },
+          form({ email: email("seat5"), role: "member" })
+        )
+      ).toMatchObject({ ok: false, message: expect.stringContaining("Verify your email") });
+      await db().user.update({ where: { email: owner }, data: { emailVerified: true } });
       await ownerInvite(email("seat5"));
       await ownerInvite(email("seat6"));
       expect(
