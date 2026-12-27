@@ -152,8 +152,8 @@ export interface ClaimedJob {
  * one; an org's own re-check (another dedupe key) and a failed scan's later retry do not hold it. An
  * org's first bulletin waits for its own scan, retries included: it names what that scan found.
  * Whatever triages waits for a running collect: it matches new items org by org, and an item triaged
- * halfway would never reach the orgs matched after that. One that starts later is no problem, since
- * triage picks its items first.
+ * halfway would never reach the orgs matched after that. Two claims at the same moment can miss each
+ * other; triage itself leaves out what a running collect added.
  */
 export async function claimNextJob(
   db: PrismaClient,

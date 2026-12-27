@@ -17,6 +17,7 @@ vi.mock("@/lib/email/mailer", () => ({
 }));
 
 const { firstBulletin, scheduleFirstBulletin } = await import("./first-bulletin");
+const { triageItemsOf } = await import("./triage");
 
 const url = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
@@ -197,6 +198,23 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     // An item the queued triage-items has not got to yet: the job triages it itself.
     await withOrg(db, orgId).bulletin.deleteMany({});
     await db.itemTriage.deleteMany({ where: { item: { sourceId } } });
+    // Not one a collect still running added, which is matched to some orgs only.
+    const collect = await db.job.create({
+      data: { type: "collect-sources", dedupeKey: `c-${suffix}`, payload: {}, status: "running" },
+    });
+    await db.run.create({
+      data: {
+        jobId: collect.id,
+        jobType: "collect-sources",
+        startedAt: new Date(Date.now() - DAY),
+      },
+    });
+    const context = { db, log, payload: {}, heartbeat: async () => {} } as unknown as Parameters<
+      typeof triageItemsOf
+    >[0];
+    expect((await triageItemsOf(context, orgId)).counts?.candidates).toBe(0);
+    await db.run.deleteMany({ where: { jobId: collect.id } });
+    await db.job.delete({ where: { id: collect.id } });
     expect((await run()).counts).toMatchObject({ generated: 1 });
     expect(await withOrg(db, orgId).bulletinItem.count()).toBe(1);
 
