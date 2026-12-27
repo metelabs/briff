@@ -86,7 +86,8 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
   const notices = (orgId: string) =>
     getDb().job.findMany({
       where: { type: "billing-notify", payload: { path: ["orgId"], equals: orgId } },
-      orderBy: { createdAt: "asc" },
+      // The clock below stands still, so every row has the same createdAt; cuids still count up.
+      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     });
 
   beforeAll(() => {
