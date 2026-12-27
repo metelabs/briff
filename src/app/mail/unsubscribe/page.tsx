@@ -8,7 +8,7 @@ import { MailLink } from "../_client";
 export const metadata: Metadata = {
   title: "Unsubscribe · Briff",
   robots: { index: false },
-  referrer: "no-referrer",
+  referrer: "same-origin",
 };
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ t?: string }> }) {
