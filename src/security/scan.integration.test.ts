@@ -152,6 +152,20 @@ describe.skipIf(!url)("security-scan alert kinds and the email threshold", () =>
     expect(mine()).toHaveLength(2);
   });
 
+  it("emails a held moderate alert once CISA lists it as exploited, once", async () => {
+    const cve = `CVE-scan-${suffix}`;
+    await db.advisory.update({
+      where: { osvId: `GHSA-d-${suffix}` },
+      data: { aliases: [cve] },
+    });
+    await db.knownExploited.create({ data: { cve, addedAt: new Date("2026-12-05") } });
+    await run();
+    await run();
+    await db.knownExploited.delete({ where: { cve } });
+    expect(mine()).toHaveLength(3);
+    expect(mine()[2].text).toContain(`* ${pkgDirect} · EXPLOITED IN ATTACKS · MODERATE`);
+  });
+
   it("lists new and first-scan advisories in separate groups on the bulletin view", async () => {
     const bulletin = await withOrg(db, orgId).bulletin.create({
       data: {

@@ -78,7 +78,10 @@ export function renderSecurityAlertEmail(
     g.repos
       .map((r) => `${r.name} (${r.installedVersion}${r.back ? `, ${t.alert_back}` : ""})`)
       .join(", ");
-  const severityHtml = (severity: string | null) => tag(severityLabel(severity), "sec");
+  const severityHtml = (g: Pick<AlertGroup, "severity" | "exploited">) =>
+    `${g.exploited ? `${tag(t.exploited, "sec")} ` : ""}${tag(severityLabel(g.severity), "sec")}`;
+  const severityText = (g: Pick<AlertGroup, "severity" | "exploited">) =>
+    `${g.exploited ? `${t.exploited} · ` : ""}${severityLabel(g.severity)}`;
   const link = (href: string, text: string) =>
     `<a class="b-link" href="${esc(href)}" style="color:${C.link};text-decoration:none;">${esc(text)}</a>`;
   const meta = (label: string, value: string) =>
@@ -89,7 +92,7 @@ export function renderSecurityAlertEmail(
   const blocks = detailed
     .map((g) => {
       return `<div class="b-line" style="padding:16px 0;border-top:1px solid ${C.border};">
-<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:15px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${severityHtml(g.severity)}</div>
+<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:15px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${severityHtml(g)}</div>
 ${g.summary ? `<div class="b-text" style="font-size:15px;line-height:1.5;color:${C.text};margin:8px 0 0;">${esc(g.summary.slice(0, 400))}</div>` : ""}
 ${meta(t.repos, repoText(g))}
 ${meta(g.malware ? t.todo : t.fixed, fixText(g))}
@@ -103,7 +106,7 @@ ${meta(g.malware ? t.todo : t.fixed, fixText(g))}
 <ul class="b-text" style="padding-left:18px;margin:0;font-size:13px;line-height:1.6;color:${C.text};">${rest
           .map(
             (g) =>
-              `<li>${link(osvLink(g.osvId), g.packageName)} · ${esc(severityLabel(g.severity))} · ${esc(repoNames(g))} · ${esc(fixText(g))}</li>`
+              `<li>${link(osvLink(g.osvId), g.packageName)} · ${esc(severityText(g))} · ${esc(repoNames(g))} · ${esc(fixText(g))}</li>`
           )
           .join("")}</ul>`
       : "";
@@ -114,7 +117,7 @@ ${meta(g.malware ? t.todo : t.fixed, fixText(g))}
 ${transitive
   .map(
     (g) => `<div class="b-line" style="padding:14px 0;border-top:1px solid ${C.border};">
-<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:14px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${tag(t.transitive, "wait")} ${severityHtml(g.severity)}${g.osvIds.length > 1 ? ` <span class="b-muted" style="font-size:12px;color:${C.muted};">· ${esc(t.advisories(g.osvIds.length))}</span>` : ""}</div>
+<div style="margin:0;"><span class="b-text" style="font-family:${MONO};font-size:14px;font-weight:500;color:${C.text};margin:0 8px 0 0;">${esc(g.packageName)}</span>${tag(t.transitive, "wait")} ${severityHtml(g)}${g.osvIds.length > 1 ? ` <span class="b-muted" style="font-size:12px;color:${C.muted};">· ${esc(t.advisories(g.osvIds.length))}</span>` : ""}</div>
 ${meta(t.repos, transitiveRepos(g))}
 <div style="font-size:13px;margin:6px 0 0;font-family:${MONO};">${g.osvIds.map((id) => link(osvLink(id), id)).join(" · ")}</div>
 </div>`
@@ -151,7 +154,7 @@ ${firstScanHtml}`,
     "",
     ...(names.length > 0 ? [t.alert_intro(groups.length), ""] : []),
     ...detailed.flatMap((g) => [
-      `* ${g.packageName} · ${severityLabel(g.severity)}`,
+      `* ${g.packageName} · ${severityText(g)}`,
       ...(g.summary ? [`  ${g.summary.slice(0, 400)}`] : []),
       `  ${t.repos}: ${repoText(g)}`,
       `  ${g.malware ? t.todo : t.fixed}: ${fixText(g)}`,
@@ -163,7 +166,7 @@ ${firstScanHtml}`,
           t.alert_more(rest.length),
           ...rest.map(
             (g) =>
-              `- ${g.packageName} · ${severityLabel(g.severity)} · ${repoNames(g)} · ${fixText(g)} · ${osvLink(g.osvId)}`
+              `- ${g.packageName} · ${severityText(g)} · ${repoNames(g)} · ${fixText(g)} · ${osvLink(g.osvId)}`
           ),
           "",
         ]
@@ -174,7 +177,7 @@ ${firstScanHtml}`,
           t.alert_transitive_note,
           "",
           ...transitive.flatMap((g) => [
-            `* ${g.packageName} · ${t.transitive} · ${severityLabel(g.severity)}${g.osvIds.length > 1 ? ` · ${t.advisories(g.osvIds.length)}` : ""}`,
+            `* ${g.packageName} · ${t.transitive} · ${severityText(g)}${g.osvIds.length > 1 ? ` · ${t.advisories(g.osvIds.length)}` : ""}`,
             `  ${t.repos}: ${transitiveRepos(g)}`,
             ...g.osvIds.map((id) => `  ${osvLink(id)}`),
             "",

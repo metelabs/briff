@@ -36,6 +36,14 @@ describe("delivery target format", () => {
     );
   });
 
+  it("marks an exploited advisory in the Slack line", () => {
+    const one = event(1);
+    const [item] = one.items;
+    const text = JSON.stringify(slackPayload({ ...one, items: [{ ...item, exploited: true }] }));
+    expect(text).toContain("• EXPLOITED IN ATTACKS · HIGH · ");
+    expect(JSON.stringify(slackPayload(one))).not.toContain("EXPLOITED");
+  });
+
   it("accepts Slack incoming webhooks and https webhooks only", () => {
     expect(checkTargetUrl("slack", " https://hooks.slack.com/services/T/B/x ").ok).toBe(true);
     expect(checkTargetUrl("slack", "https://hooks.slack.com/workflows/x").ok).toBe(false);

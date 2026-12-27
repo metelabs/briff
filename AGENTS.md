@@ -103,7 +103,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   BulletinStream, StreamRepo, ScanToken, GithubInstallation, OrgInvite, OrgEvent, Subscription, DeliveryTarget, OrgUsage. Creates
   still pass `orgId` explicitly (Prisma types require it; the layer verifies it). Nested
   relation writes and raw SQL bypass the layer, so do not use them for tenant tables.
-  Global catalog tables (Package, Service, Source, Item, Advisory, Job, Run, OpsAlert, BillingEvent) use `getDb()`.
+  Global catalog tables (Package, Service, Source, Item, Advisory, Job, Run, OpsAlert, BillingEvent, KnownExploited) use `getDb()`.
   These reads run before the org is known and are the only tenant reads outside the layer:
   the session's memberships (`getOrgContext`, the account menu's `listUserOrgs`, and
   `ensureUserHasOrg`'s count, all keyed by the user), the invite lookup by token hash
@@ -547,7 +547,10 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     version changed since the previous scan). `alertKindFor` in `src/security/plan.ts`.
   - Same-day email threshold (`emailsImmediately`): new **critical/high** alerts, unknown severity
     (none, or a vector that cannot be scored) counts as high. New moderate/low alerts are not emailed and keep
-    `deliveredAt = null` (bulletin only; emailed later if OSV raises them). Backlog alerts are never
+    `deliveredAt = null` (bulletin only; emailed later if OSV raises them or CISA lists them).
+    An advisory with a CVE in CISA's Known Exploited Vulnerabilities catalogue (`Advisory.exploitedAt`,
+    `src/security/known-exploited.ts`) is emailed whatever its severity, listed first and labelled. The scheduled run
+    refreshes the catalogue in its handler (a failure keeps the stored one); every run marks the advisories from it. Backlog alerts are never
     emailed one by one: one first-scan summary (count, critical/high count, repos, link to
     `/bulletins`) in the same run's email, then they are marked delivered (`splitPending`,
     `backlogSummary`).

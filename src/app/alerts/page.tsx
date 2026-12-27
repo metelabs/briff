@@ -87,6 +87,7 @@ export default async function AlertsPage({
             severity: true,
             summary: true,
             aliases: true,
+            exploitedAt: true,
             affected: true,
             fixedVersion: true,
             package: { select: { id: true, name: true, ecosystem: true } },

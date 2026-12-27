@@ -203,29 +203,36 @@ export function severityRank(severity: string | null | undefined): number {
 /**
  * Same-day email threshold on the normalised level: critical and high. Unknown severity
  * (none, or a vector that cannot be scored) counts as high; moderate and low wait for the
- * weekly bulletin.
+ * weekly bulletin, unless the advisory is known to be exploited.
  */
-export function emailsImmediately(severity: string | null): boolean {
+export function emailsImmediately(severity: string | null, exploited = false): boolean {
+  if (exploited) return true;
   const rank = severityRank(severity);
   return rank === 0 || rank >= SEVERITY_RANK.HIGH;
 }
+
+/** Used in real attacks, by CISA's catalogue. */
+export const isExploited = (advisory: { exploitedAt?: Date | null }): boolean =>
+  (advisory.exploitedAt ?? null) !== null;
 
 export interface PendingAlert {
   kind: AlertKind;
   advisoryId: string;
   repo: { name: string };
-  advisory: { severity: string | null };
+  advisory: { severity: string | null; exploitedAt?: Date | null };
 }
 
 /**
- * What one run emails from the live undelivered alerts: new critical/high ones one by one,
+ * What one run emails from the live undelivered alerts: new critical/high or exploited ones one by one,
  * the backlog as one first-scan summary. `held` counts the new moderate/low ones, which
- * stay undelivered (bulletin only, unless OSV later raises their severity).
+ * stay undelivered (bulletin only, unless OSV later raises their severity or CISA lists them as exploited).
  */
 export function splitPending<T extends PendingAlert>(
   live: readonly T[]
 ): { urgent: T[]; backlog: T[]; held: number } {
-  const urgent = live.filter((a) => a.kind === "new" && emailsImmediately(a.advisory.severity));
+  const urgent = live.filter(
+    (a) => a.kind === "new" && emailsImmediately(a.advisory.severity, isExploited(a.advisory))
+  );
   const backlog = live.filter((a) => a.kind === "backlog");
   return { urgent, backlog, held: live.length - urgent.length - backlog.length };
 }
@@ -269,6 +276,8 @@ export interface AlertGroup {
   severity: string | null;
   affected: OsvRange[];
   fallbackFixed: string | null;
+  /** Known to be used in real attacks (CISA). */
+  exploited?: boolean;
   /** The release itself is malicious (isMalware). */
   malware?: boolean;
   repos: AlertGroupRepo[];
@@ -312,6 +321,8 @@ export interface TransitivePackageGroup {
   severity: string | null;
   /** Most severe first. */
   osvIds: string[];
+  /** One of them is known to be exploited. */
+  exploited?: boolean;
   repos: { name: string; installedVersion: string; back?: boolean }[];
 }
 
@@ -347,6 +358,7 @@ export function splitTransitive(groups: AlertGroup[]): {
       packageName,
       severity: sorted[0].severity,
       osvIds: sorted.map((g) => g.osvId),
+      ...(sorted.some((g) => g.exploited) && { exploited: true }),
       repos: [...repos.entries()]
         .sort(([a], [b]) => a.localeCompare(b))
         .map(([name, installedVersion]) => ({
@@ -358,6 +370,7 @@ export function splitTransitive(groups: AlertGroup[]): {
   });
   transitive.sort(
     (a, b) =>
+      Number(b.exploited ?? false) - Number(a.exploited ?? false) ||
       severityRank(b.severity) - severityRank(a.severity) ||
       a.packageName.localeCompare(b.packageName)
   );
@@ -368,6 +381,7 @@ export function sortGroups(groups: AlertGroup[]): AlertGroup[] {
   return [...groups].sort(
     (a, b) =>
       Number(b.malware ?? false) - Number(a.malware ?? false) ||
+      Number(b.exploited ?? false) - Number(a.exploited ?? false) ||
       Number(b.repos.some((r) => r.direct)) - Number(a.repos.some((r) => r.direct)) ||
       severityRank(b.severity) - severityRank(a.severity) ||
       a.packageName.localeCompare(b.packageName)

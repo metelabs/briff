@@ -12,6 +12,8 @@ import { opsCheck } from "@/lib/ops/check";
 import { firstBulletin } from "@/pipeline/first-bulletin";
 import { triageItems } from "@/pipeline/triage";
 import { weeklyBulletin } from "@/pipeline/weekly";
+import { refreshKnownExploited } from "@/security/known-exploited";
+import { securityScanScope } from "@/security/plan";
 import { securityScan } from "@/security/scan";
 import { collectSources } from "@/sources/collect";
 import { refreshPackages } from "@/sources/refresh-packages";
@@ -20,7 +22,11 @@ import type { JobHandler } from "./types";
 
 export const handlers: Record<JobType, JobHandler> = {
   "refresh-runtime-lifecycle": refreshRuntimeLifecycle,
-  "security-scan": securityScan,
+  // Fetched here and not in the scan, which reads the stored catalogue; an org's own scan skips it.
+  "security-scan": async (ctx) => {
+    if (securityScanScope(ctx.payload).orgId === null) await refreshKnownExploited(ctx.db, ctx.log);
+    return securityScan(ctx);
+  },
   "base-image-scan": baseImageScan,
   "collect-sources": collectSources,
   "triage-items": triageItems,

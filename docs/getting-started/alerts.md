@@ -8,7 +8,10 @@ PHP, Python and the others) every hour.
 
 - A **new critical or high** advisory for a version you run is emailed the same day, once per
   repo. An advisory without a severity counts as high.
-- **Moderate and low** advisories are not emailed one by one; they appear on Alerts and in the
+- An advisory that is **known to be used in real attacks** (listed in
+  [CISA's catalogue](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)) is emailed whatever its
+  severity, comes first and is marked "exploited in attacks".
+- Other **moderate and low** advisories are not emailed one by one; they appear on Alerts and in the
   next bulletin.
 - A critical, high or unrated **runtime security release** that affects a runtime version a repo
   runs gets its own email within the hour, with what each repo runs and what to move to. When the fix is published after an advance notice, or a
