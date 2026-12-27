@@ -122,6 +122,9 @@ export function allItems(
 /** `Bulletin.model` of an edition no model wrote (outputWithoutModel). */
 export const NO_MODEL = "rule";
 
+/** `Bulletin.model` of a week with nothing to report (quiet-week.ts): no model was needed. */
+export const QUIET_WEEK = "quiet";
+
 const NO_MODEL_NOTE =
   "Written without AI this week: items show their own titles, and every fix is worked out from your installed versions as usual.";
 

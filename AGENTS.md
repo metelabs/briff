@@ -606,6 +606,10 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   gets `model = "rule"` (`NO_MODEL`) and `editionNote` says so on the page and in the email. It is
   not written again that week unless the input changes. The operator gets one
   `weekly-bulletin:llm` alert, except on a self-hosted instance without a key.
+- Quiet week (`src/pipeline/quiet-week.ts`): a stream with nothing to report gets a short edition from the Monday run
+  (`model = "quiet"`, no LLM call) that names what was checked, repos without a recent scan and the open advisories.
+  Not when Briff cannot vouch for it (no repo with a current scan, or items untriaged for 8 h), never as an org's
+  first edition, and its input hash is fixed so a rerun does not mail it again.
 - Minor updates (`minorRows`, `src/pipeline/bulletin.ts`): the items behind `minorCount` (newest
   first, at most `MINOR_LIST_LIMIT`) are stored as `BulletinItem` rows with bucket `minor` and
   section `rest` (no synthesis: the item's title, `summaryLine` of its text, its match repos in the

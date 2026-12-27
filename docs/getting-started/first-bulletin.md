@@ -10,6 +10,11 @@ Briff writes one for the last 7 days and emails it. When those days had nothing 
 first one comes on Monday. The Monday edition starts where the previous one ended, so nothing is
 reported twice.
 
+A week with nothing for your repos still gets a short bulletin that says so: how many repos were
+checked, which have no recent scan, and how many older advisories are still open. When Briff cannot
+vouch for the week, because no repo of the stream has a recent scan or new items could not be sorted
+in time, it sends nothing.
+
 All bulletins are listed on **Bulletins**; each one has its own page, which the email links to.
 The links in the email open the page without signing in and stay valid for 90 days.
 
@@ -36,6 +41,7 @@ feedback. The buttons are on the page only, not in the email.
 
 ## When it does not arrive
 
+- **No repo of the stream has a recent scan.** Repos shows since when, and an email says so once.
 - **No repo is in a stream.** A stream without repos gets no bulletin; see
   [Put repos in a stream](connect-repos.md#put-repos-in-a-stream).
 - **The email address is not verified.** Bulletins and alerts stop for an account that has not
