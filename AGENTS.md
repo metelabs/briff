@@ -617,7 +617,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   bar; readers that count `rest` skip bucket `minor` (it is already in `minorCount`). Bulletins
   stored before have only the count: the bar is then not expandable and shows the count sentence.
   The email keeps its count sentence.
-- first-bulletin (`src/pipeline/first-bulletin.ts`): an org's first edition, queued once ever by the first
+- first-bulletin (`src/pipeline/first-bulletin.ts`): an org's first edition, queued once (and once more after each quiet week) by the first
   scan-triggered collect-sources run that finds a stream with repos and no bulletin (not in the 4 hours before the
   Monday run). It is `writeBulletins` for one org, without a Message Batch; Monday's edition starts at its `periodEnd`.
   `claimNextJob` holds it back while the org's own security-scan is pending or running (it names that scan's backlog).

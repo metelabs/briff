@@ -169,9 +169,15 @@ describe.skipIf(!url)("a week with nothing to report", () => {
   });
 
   it("still lets the org's first edition with news come right after a scan", async () => {
-    await scheduleFirstBulletin(db, orgId, new Date("2026-12-29T10:00:00Z"));
-    const key = { dedupeKey: firstBulletinKey(orgId) };
-    expect(await db.job.count({ where: key })).toBe(1);
+    // An attempt before the quiet week found nothing; it does not use up the next one.
+    await db.job.create({
+      data: { type: "first-bulletin", dedupeKey: firstBulletinKey(orgId), status: "succeeded" },
+    });
+    const tuesday = new Date("2026-12-29T10:00:00Z");
+    await scheduleFirstBulletin(db, orgId, tuesday);
+    await scheduleFirstBulletin(db, orgId, tuesday);
+    const key = { dedupeKey: { startsWith: firstBulletinKey(orgId) } };
+    expect(await db.job.count({ where: key })).toBe(2);
     await db.job.deleteMany({ where: key });
   });
 });

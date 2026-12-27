@@ -32,7 +32,7 @@ async function isWaiting(db: PrismaClient, orgId: string): Promise<boolean> {
   return bulletins === 0 && streams > 0;
 }
 
-/** Queues the org's first edition, once ever, however many scan runs get here at once. */
+/** Queues the org's first edition, once, however many scan runs get here at once. */
 export async function scheduleFirstBulletin(
   db: PrismaClient,
   orgId: string,
@@ -44,9 +44,10 @@ export async function scheduleFirstBulletin(
     !(await isWaiting(db, orgId))
   )
     return;
+  const quietWeeks = await withOrg(db, orgId).bulletin.count({ where: { model: QUIET_WEEK } });
   await db.$transaction((tx) =>
     enqueueJobOnceIn(tx, "first-bulletin", {
-      dedupeKey: firstBulletinKey(orgId),
+      dedupeKey: firstBulletinKey(orgId, quietWeeks),
       runAfter: now,
       payload: { orgId },
     })
