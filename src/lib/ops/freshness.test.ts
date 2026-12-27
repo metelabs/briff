@@ -46,8 +46,8 @@ describe("cron evaluation", () => {
 describe("staleness thresholds", () => {
   const byType = Object.fromEntries(SCHEDULE.map((s) => [s.type, staleAfterMs(s.cron)]));
 
-  it("allows daily jobs 26h, the hourly collect 3h and the weekly bulletin 8 days", () => {
-    expect(byType["security-scan"]).toBe(26 * HOUR);
+  it("allows daily jobs 26h, the 4-hourly security scan 6h, the hourly collect 3h and the weekly bulletin 8 days", () => {
+    expect(byType["security-scan"]).toBe(6 * HOUR);
     expect(byType["refresh-packages"]).toBe(26 * HOUR);
     expect(byType["collect-sources"]).toBe(3 * HOUR);
     expect(byType["weekly-bulletin"]).toBe(8 * DAY);

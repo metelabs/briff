@@ -175,3 +175,26 @@ export function repoConnections(
   }
   return out;
 }
+
+export interface CheckableRepo {
+  securityScannedAt: Date | null;
+  includedChangedAt: Date | null;
+}
+
+/**
+ * How current the Alerts lists are, over the stream's repos with versions OSV can place: how many
+ * still wait for their first check (an empty list says nothing about them yet), and the oldest
+ * last check of the others.
+ */
+export function securityCheckState(repos: readonly CheckableRepo[]): {
+  pending: number;
+  checkedAt: Date | null;
+} {
+  let pending = 0;
+  let checkedAt: Date | null = null;
+  for (const { securityScannedAt: at, includedChangedAt } of repos) {
+    if (!at || (includedChangedAt && includedChangedAt > at)) pending++;
+    else if (!checkedAt || at < checkedAt) checkedAt = at;
+  }
+  return { pending, checkedAt };
+}

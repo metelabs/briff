@@ -8,7 +8,7 @@ import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { enqueueGithubScan } from "@/lib/github/flow";
 import { activeInstallationIds, recheckInFlight } from "@/lib/github/recheck";
-import { enqueueJob } from "@/lib/jobs/queue";
+import { scheduleJob } from "@/lib/jobs/queue";
 import { plural } from "@/lib/format";
 import { loadStreamScope, repoScope } from "@/lib/stream-scope";
 import { REVIEWABLE } from "@/pipeline/alert-review";
@@ -113,10 +113,11 @@ export async function recheckAction(): Promise<RecheckState> {
   for (const installationId of installations) {
     await enqueueGithubScan(db, { installationId, force: true });
   }
-  await enqueueJob(db, "security-scan", {
-    payload: { orgId: ctx.orgId, manual: true },
+  // scheduleJob, not enqueueJob: a scan already pending for an unfinished upload moves to now.
+  await scheduleJob(db, "security-scan", {
     dedupeKey: orgSecurityScanKey(ctx.orgId),
-    maxAttempts: 3,
+    runAfter: now,
+    payload: { orgId: ctx.orgId, manual: true },
   });
   return { ok: true, checking: true, message: null };
 }

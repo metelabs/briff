@@ -1,7 +1,7 @@
 # Alerts and re-check
 
 Security does not wait for Monday. Briff checks the installed versions of every repo in a stream
-against [OSV](https://osv.dev) daily at 04:00 UTC, and the runtimes' own security feeds (Node.js,
+against [OSV](https://osv.dev) every four hours and right after each upload, push or stream change, and the runtimes' own security feeds (Node.js,
 PHP, Python and the others) every hour.
 
 ## Same-day email

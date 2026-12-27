@@ -52,7 +52,7 @@ export interface StatusView {
 const JOBS: readonly { type: JobType; label: string; cadence: string }[] = [
   { type: "collect-sources", label: "Source collection", cadence: "hourly" },
   { type: "triage-items", label: "Triage", cadence: "every 6 hours" },
-  { type: "security-scan", label: "Security scan", cadence: "daily, 04:00 UTC" },
+  { type: "security-scan", label: "Security scan", cadence: "every 4 hours" },
   { type: "base-image-scan", label: "Base image scan", cadence: "daily, 04:15 UTC" },
   { type: "refresh-packages", label: "Package versions", cadence: "daily, 03:00 UTC" },
   {

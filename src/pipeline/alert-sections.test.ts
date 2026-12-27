@@ -10,6 +10,7 @@ import {
   RECHECK_INTERVAL_MS,
   recheckWaitMs,
   resolvedSince,
+  securityCheckState,
 } from "./alert-sections";
 
 const weekStart = new Date("2026-10-26T00:00:00Z");
@@ -20,6 +21,31 @@ describe("alertSectionOf", () => {
     expect(alertSectionOf(alert("new", "2026-10-27T08:00:00Z"), weekStart)).toBe("this-week");
     expect(alertSectionOf(alert("new", "2026-10-20T00:00:00Z"), weekStart)).toBe("earlier");
     expect(alertSectionOf(alert("backlog", "2026-10-27T08:00:00Z"), weekStart)).toBe("backlog");
+  });
+});
+
+describe("securityCheckState", () => {
+  const at = (iso: string) => new Date(iso);
+
+  it("counts repos without a check since they joined a stream, and the oldest check", () => {
+    expect(
+      securityCheckState([
+        { securityScannedAt: null, includedChangedAt: null },
+        {
+          securityScannedAt: at("2026-12-26T04:00:00Z"),
+          includedChangedAt: at("2026-12-27T09:00:00Z"),
+        },
+        { securityScannedAt: at("2026-12-27T08:00:00Z"), includedChangedAt: null },
+        {
+          securityScannedAt: at("2026-12-27T04:00:00Z"),
+          includedChangedAt: at("2026-12-01T00:00:00Z"),
+        },
+      ])
+    ).toEqual({ pending: 2, checkedAt: at("2026-12-27T04:00:00Z") });
+  });
+
+  it("has nothing to say without repos OSV can check", () => {
+    expect(securityCheckState([])).toEqual({ pending: 0, checkedAt: null });
   });
 });
 

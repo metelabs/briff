@@ -319,7 +319,7 @@ async function mergeDuplicates(
  * org (per recipient) per run carries the new critical/high alerts and, after a first
  * scan, one summary of the backlog. Moderate and low alerts wait for the bulletin.
  * An open alert whose stored version OSV no longer reports resolves (`planScanResolution`).
- * "Re-check now" queues it with `{ orgId, manual: true }`: only that org's repos are
+ * An upload queues it with `{ orgId }`, "Re-check now" with `{ orgId, manual: true }`: only that org's repos are
  * queried, and delivery follows the same rules, so nothing already emailed goes out again.
  */
 export async function securityScan({
@@ -451,7 +451,7 @@ export async function securityScan({
   });
   // Rows stored before covered packages were recorded are refetched even when OSV no
   // longer answers with them (the repos upgraded): upload-time resolution needs the list.
-  // The daily run does it; a re-check someone is waiting for skips it.
+  // The scheduled run does it; one org's own scan, which someone may wait for, skips it.
   const backfill = scope.orgId
     ? []
     : await db.$queryRaw<{ osvId: string; packageId: string; name: string; ecosystem: string }[]>`
@@ -605,7 +605,7 @@ export async function securityScan({
       });
     }
 
-    // The daily run and an org's re-check can overlap on two workers: the lock makes
+    // The scheduled run and an org's re-check can overlap on two workers: the lock makes
     // one of them deliver; the other leaves the alerts for the next run.
     await db.$transaction(
       async (tx) => {

@@ -25,7 +25,7 @@ the audit log (Settings → Members → Activity).
 - **Bulletin**: once the week's bulletin of a stream is stored and emailed (Monday 04:00 UTC).
   Each integration gets each bulletin once; a bulletin that is regenerated later in the same
   week is emailed again but not posted again.
-- **Security alerts**: once the daily security scan has emailed a batch of new critical or high
+- **Security alerts**: once a security scan has emailed a batch of new critical or high
   advisories. Each integration gets each batch once. Moderate and low advisories wait for the
   bulletin, as in the email; the first-scan backlog is not posted.
 

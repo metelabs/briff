@@ -421,7 +421,8 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   builds the payload with `collectFromFiles` (same code as the CLI) and ingests through
   `acceptScan`; an unchanged head (`Repo.githubHeadSha`) is skipped.
 - Schedule (UTC, `src/lib/jobs/schedule.ts`, run by `src/worker/scheduler.ts`): refresh-packages 03:00 daily, security-scan
-  04:00 daily, weekly-bulletin Monday 04:00, ops-check :10 and :40, billing-check 05:45 daily (docs/BILLING.md), collect-sources **hourly** with payload `{ due: true }`
+  every 4 hours (and per org right after a completed upload, a stack edit or a stream change:
+  `scheduleScanFollowUps`, `src/lib/scan/follow-up-jobs.ts`), weekly-bulletin Monday 04:00, ops-check :10 and :40, billing-check 05:45 daily (docs/BILLING.md), collect-sources **hourly** with payload `{ due: true }`
   (it enqueues triage-items when done; triage also runs at :30 every 6h as a catch-up). The systemd
   scanner (`deploy/systemd/`) runs 03:30 UTC and enqueues refresh-packages itself.
 - Source classes (`Source.class`): `security` sources are fetched on every hourly run, `releases`
@@ -484,7 +485,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   (advisory × repo) ever, one email per org per run. An org's re-check (`{ orgId }` payload,
   `securityScanScope`) queries only that org's repos and skips the coverage backfill; duplicate
   advisories are still merged across every org. Delivery follows the same rules under a per-org
-  advisory lock (a run that cannot take it leaves the alerts for the next one), so the daily run and
+  advisory lock (a run that cannot take it leaves the alerts for the next one), so the scheduled run and
   a re-check never email the same alert twice. Health and ops-check count only full runs as the
   schedule's success.
   - One Advisory per vulnerability (`src/security/aliases.ts`): OSV returns the GHSA next to the

@@ -335,8 +335,8 @@ const STEPS = [
   },
   {
     art: NightlyArt,
-    title: "Checked every night",
-    body: "Your versions are checked against new advisories, releases and end-of-life dates.",
+    title: "Checked around the clock",
+    body: "Your versions are checked against new advisories every four hours, and against releases and end-of-life dates daily.",
   },
   {
     art: DeliverArt,
@@ -523,7 +523,7 @@ export function FinalCta({ incidentHref }: { incidentHref: string }) {
           Your first bulletin arrives next Monday.
         </h2>
         <p className="text-fg-muted mx-auto mt-3 max-w-[40ch] text-[16px]">
-          Connect a repo in a few minutes; the nightly security check picks it up.
+          Connect a repo in a few minutes; its first security check starts right away.
         </p>
         <div className="mt-8 flex justify-center">
           <CtaButtons incidentHref={incidentHref} />

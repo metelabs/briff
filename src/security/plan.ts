@@ -360,7 +360,7 @@ export function sortGroups(groups: AlertGroup[]): AlertGroup[] {
   );
 }
 
-/** security-scan's payload: the daily run has none; "Re-check now" scopes it to one org. */
+/** security-scan's payload: the scheduled run has none; a re-check or a scan's follow-up names one org. */
 export interface SecurityScanScope {
   orgId: string | null;
   manual: boolean;
@@ -377,7 +377,7 @@ export function securityScanScope(payload: unknown): SecurityScanScope {
   };
 }
 
-/** Dedupe key prefix of an org's "Re-check now" security-scan, apart from the daily run's. */
+/** Dedupe key prefix of an org's own security-scan, apart from the scheduled run's. */
 export const ORG_SECURITY_SCAN_PREFIX = "security-scan:org:";
 export const orgSecurityScanKey = (orgId: string) => `${ORG_SECURITY_SCAN_PREFIX}${orgId}`;
 
