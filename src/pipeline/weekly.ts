@@ -527,16 +527,20 @@ function minorItemData(
 }
 
 /**
- * Rewrites only the minor rows of a bulletin whose synthesis input did not change: the
- * count is part of that input, the listed items are not.
+ * Rewrites only the minor rows of a bulletin whose input hash did not change, and their count:
+ * a quiet week's hash does not cover it.
  */
 async function replaceMinorItems(
   db: PrismaClient,
   orgId: string,
   bulletinId: string,
-  minor: readonly MinorRow[]
+  { minor, minorCount }: Pick<PreparedStream, "minor" | "minorCount">
 ): Promise<void> {
   await withOrg(db, orgId).$transaction(async (tx) => {
+    await tx.bulletin.updateMany({
+      where: { id: bulletinId, minorCount: { not: minorCount } },
+      data: { minorCount },
+    });
     await tx.bulletinItem.deleteMany({ where: { bulletinId, bucket: "minor" } });
     if (minor.length > 0)
       await tx.bulletinItem.createMany({ data: minorItemData(orgId, bulletinId, minor) });
@@ -970,7 +974,7 @@ export async function writeBulletins(
     });
     if (existing && existing.inputHash === prepared.inputHash) {
       counts.unchanged++;
-      await replaceMinorItems(db, orgId, existing.id, prepared.minor);
+      await replaceMinorItems(db, orgId, existing.id, prepared);
       const retryEmail =
         existing.emailStatus === "pending" ||
         existing.emailStatus === "failed" ||

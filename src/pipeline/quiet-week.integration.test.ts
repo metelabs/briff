@@ -163,9 +163,33 @@ describe.skipIf(!url)("a week with nothing to report", () => {
     expect(JSON.stringify(mail.payload)).toContain("Nothing new this week.");
     expect(JSON.stringify(mail.payload)).not.toContain("Nothing needs your attention");
 
-    // A rerun in the same week, even after the counts moved, sends nothing.
+    // A rerun in the same week sends nothing, but lists and counts a minor release triaged since.
+    const item = await db.item.create({
+      data: {
+        sourceId,
+        title: "acme 2.0.1",
+        url: "https://example.com/minor",
+        contentHash: `quiet-minor-${suffix}`,
+        publishedAt: new Date("2026-12-27T03:00:00Z"),
+        triage: {
+          create: {
+            bucket: "minor",
+            packages: [],
+            model: "m",
+            promptVersion: "p",
+            createdAt: new Date("2026-12-27T05:00:00Z"),
+          },
+        },
+      },
+    });
+    await withOrg(db, orgId).itemMatch.create({
+      data: { orgId, itemId: item.id, repoIds: [repoId], reason: "release:acme", score: 1 },
+    });
     expect(await monday()).toMatchObject({ quiet: 0, unchanged: 1, emailsQueued: 0 });
     expect(await mails()).toHaveLength(1);
+    const [again] = await bulletins();
+    expect(again.minorCount).toBe(1);
+    expect(again.items.map((i) => i.itemId)).toEqual([item.id]);
   });
 
   it("still lets the org's first edition with news come right after a scan", async () => {
