@@ -1,10 +1,13 @@
 GEM
   remote: https://rubygems.org/
   specs:
-    mini_portile2 (2.8.0)
-    nokogiri (1.13.9)
-      mini_portile2 (~> 2.8.0)
-    nokogiri (1.13.9-x86_64-linux)
+    mini_portile2 (2.8.9)
+    nokogiri (1.19.5)
+      mini_portile2 (~> 2.8.2)
+      racc (~> 1.4)
+    nokogiri (1.19.5-x86_64-linux-gnu)
+      racc (~> 1.4)
+    racc (1.8.1)
     rack (2.2.3)
 
 PLATFORMS
@@ -12,7 +15,7 @@ PLATFORMS
   x86_64-linux
 
 DEPENDENCIES
-  nokogiri (~> 1.13)
+  nokogiri (~> 1.19)
   rack (~> 2.2)
 
 BUNDLED WITH
