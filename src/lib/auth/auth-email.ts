@@ -55,11 +55,12 @@ export async function sendDeliveryConfirmation(user: {
   id: string;
   email: string;
   deliveryEmail: string;
+  nonce: string;
 }): Promise<boolean> {
   const env = getEnv();
   const token = signMailToken(env.BETTER_AUTH_SECRET, "confirm-delivery", {
     userId: user.id,
-    email: user.deliveryEmail,
+    nonce: user.nonce,
   });
   const url = `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/mail/confirm?t=${token}`;
   const email = renderDeliveryConfirmationEmail(url, user.email, env.BETTER_AUTH_URL);

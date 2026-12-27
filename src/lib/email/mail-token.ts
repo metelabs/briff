@@ -11,7 +11,7 @@ const DAY_SECONDS = 86_400;
 const PURPOSES = {
   "confirm-delivery": {
     ttlDays: 3,
-    schema: z.object({ userId: z.string(), email: z.string(), exp: z.number() }),
+    schema: z.object({ userId: z.string(), nonce: z.string(), exp: z.number() }),
   },
   // Long: the link sits in old bulletins, and unsubscribing must keep working from them.
   unsubscribe: {

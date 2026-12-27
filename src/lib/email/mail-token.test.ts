@@ -7,7 +7,7 @@ const now = new Date("2026-12-27T12:00:00Z");
 const later = (days: number) => new Date(now.getTime() + days * 86_400_000);
 
 describe("mail tokens", () => {
-  const confirm = { userId: "u1", email: "ops@example.com" };
+  const confirm = { userId: "u1", nonce: "n1" };
 
   it("round-trips the claims until the link expires", () => {
     const token = signMailToken(SECRET, "confirm-delivery", confirm, now);
@@ -20,7 +20,7 @@ describe("mail tokens", () => {
     expect(verifyMailToken(SECRET, "unsubscribe", token, now)).toBeNull();
     expect(verifyMailToken("t".repeat(32), "confirm-delivery", token, now)).toBeNull();
     const forged = Buffer.from(
-      JSON.stringify({ ...confirm, email: "victim@example.com", exp: 9_999_999_999 })
+      JSON.stringify({ ...confirm, nonce: "n2", exp: 9_999_999_999 })
     ).toString("base64url");
     expect(
       verifyMailToken(SECRET, "confirm-delivery", `${forged}.${token.split(".")[1]}`, now)

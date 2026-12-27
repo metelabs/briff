@@ -26,6 +26,8 @@ model User {
   language      String      @default("en")
   deliveryEmail String?
   deliveryEmailVerifiedAt DateTime?
+  // Names the latest confirmation link; saving an address again makes older links void.
+  deliveryEmailNonce String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   sessions      Session[]

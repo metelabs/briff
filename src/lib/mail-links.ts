@@ -7,7 +7,7 @@ import { verifyMailToken } from "@/lib/email/mail-token";
 // What the signed links in emails do. The token is the authorisation: no session is needed, and a
 // token only ever changes the one user or membership it names.
 
-/** Confirms the delivery address the token was sent to, if it is still the saved one. */
+/** Confirms the saved delivery address when the token is from the latest link sent for it. */
 export async function confirmDeliveryEmail(
   db: PrismaClient,
   secret: string,
@@ -16,7 +16,7 @@ export async function confirmDeliveryEmail(
   const claims = verifyMailToken(secret, "confirm-delivery", token);
   if (!claims) return false;
   const res = await db.user.updateMany({
-    where: { id: claims.userId, deliveryEmail: claims.email },
+    where: { id: claims.userId, deliveryEmailNonce: claims.nonce, deliveryEmail: { not: null } },
     data: { deliveryEmailVerifiedAt: new Date() },
   });
   return res.count === 1;

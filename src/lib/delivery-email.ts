@@ -1,5 +1,7 @@
 import "server-only";
 
+import { randomUUID } from "node:crypto";
+
 import type { PrismaClient } from "@/generated/prisma/client";
 import { sendDeliveryConfirmation } from "@/lib/auth/auth-email";
 import { deliveryConfirmationAllowed } from "@/lib/auth/signup-limit";
@@ -24,20 +26,22 @@ export async function saveDeliveryEmail(
   if (address === "" || address.toLowerCase() === user.email.toLowerCase()) {
     await db.user.update({
       where: { id: userId },
-      data: { deliveryEmail: null, deliveryEmailVerifiedAt: null },
+      data: { deliveryEmail: null, deliveryEmailVerifiedAt: null, deliveryEmailNonce: null },
     });
     return "account";
   }
   if (address === user.deliveryEmail && user.deliveryEmailVerifiedAt) return "unchanged";
   if (!deliveryConfirmationAllowed(userId)) return "limited";
+  const nonce = randomUUID();
   await db.user.update({
     where: { id: userId },
-    data: { deliveryEmail: address, deliveryEmailVerifiedAt: null },
+    data: { deliveryEmail: address, deliveryEmailVerifiedAt: null, deliveryEmailNonce: nonce },
   });
   const sent = await sendDeliveryConfirmation({
     id: userId,
     email: user.email,
     deliveryEmail: address,
+    nonce,
   });
   return sent ? "sent" : "failed";
 }

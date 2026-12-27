@@ -79,10 +79,15 @@ describe.skipIf(!url)("delivery address and unsubscribe against Postgres", () =>
     expect(await confirmDeliveryEmail(db, secret, token)).toBe(false);
     expect((await recipient()).to).toBe(account);
 
+    // Back to the first address: only the newest link confirms it.
+    await saveDeliveryEmail(db, id, "ops@example.com");
+    expect(await confirmDeliveryEmail(db, secret, token)).toBe(false);
+    await saveDeliveryEmail(db, id, "team@example.com");
+
     expect(await confirmDeliveryEmail(db, secret, linkToken())).toBe(true);
     expect((await recipient()).to).toBe("team@example.com");
     expect(await saveDeliveryEmail(db, id, "team@example.com")).toBe("unchanged");
-    expect(mail.sent).toHaveLength(2);
+    expect(mail.sent).toHaveLength(4);
   });
 
   it("goes back to the account email without a confirmation", async () => {
