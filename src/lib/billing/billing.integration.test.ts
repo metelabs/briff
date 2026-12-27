@@ -275,7 +275,9 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
       preview: { billing: "next-bill" },
     });
     expect(await changePlan(db, api, "sandbox", actor, proMonth)).toEqual({ ok: true });
-    expect(calls).toContain(`change sub_archived_${suffix} ${PRO_MONTHLY} prorated_next_billing_period`);
+    expect(calls).toContain(
+      `change sub_archived_${suffix} ${PRO_MONTHLY} prorated_next_billing_period`
+    );
     // Once on the list price, the same terms are the current plan again.
     expect(await previewPlanChange(db, api, "sandbox", actor, proMonth)).toEqual({
       ok: false,

@@ -4,12 +4,14 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { PRODUCT_LANGUAGE, type Language } from "@/lib/i18n";
 
-import { receivesDelivery } from "./delivery-rule";
+import { deliveryAddress, receivesDelivery } from "./delivery-rule";
 
 export interface Recipient {
   userId: string;
   to: string;
   language: Language;
+  /** False after the member unsubscribed from the weekly bulletin. */
+  bulletinEmail: boolean;
 }
 
 /**
@@ -24,11 +26,13 @@ export async function orgRecipients(
   const members = await withOrg(db, orgId).orgMember.findMany({
     orderBy: { createdAt: "asc" },
     select: {
+      bulletinEmail: true,
       user: {
         select: {
           id: true,
           email: true,
           deliveryEmail: true,
+          deliveryEmailVerifiedAt: true,
           emailVerified: true,
           createdAt: true,
         },
@@ -37,9 +41,10 @@ export async function orgRecipients(
   });
   return members
     .filter(({ user }) => receivesDelivery(user, now))
-    .map(({ user }) => ({
+    .map(({ user, bulletinEmail }) => ({
       userId: user.id,
-      to: user.deliveryEmail ?? user.email,
+      to: deliveryAddress(user),
+      bulletinEmail,
       // English only for now (bulletin.md §15); User.language is kept for a later option.
       language: PRODUCT_LANGUAGE,
     }));

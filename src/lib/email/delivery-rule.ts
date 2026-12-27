@@ -11,3 +11,12 @@ export function receivesDelivery(
 ): boolean {
   return user.emailVerified || now.getTime() - user.createdAt.getTime() < UNVERIFIED_GRACE_MS;
 }
+
+/** Where a user's mail goes: the delivery address once it was confirmed, else the account's. */
+export function deliveryAddress(user: {
+  email: string;
+  deliveryEmail: string | null;
+  deliveryEmailVerifiedAt: Date | null;
+}): string {
+  return user.deliveryEmail && user.deliveryEmailVerifiedAt ? user.deliveryEmail : user.email;
+}

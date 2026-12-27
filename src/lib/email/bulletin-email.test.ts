@@ -100,6 +100,14 @@ const links = { baseUrl: "https://app.briff.dev/", token: "tok.123.sig" };
 describe("renderBulletinEmail", () => {
   const email = renderBulletinEmail(view, links);
 
+  it("carries the unsubscribe link in both parts only when it has one", () => {
+    const unsubscribeUrl = "https://app.briff.dev/mail/unsubscribe?t=tok";
+    const withLink = renderBulletinEmail(view, { ...links, unsubscribeUrl });
+    expect(withLink.html).toContain(`href="${unsubscribeUrl}"`);
+    expect(withLink.text).toContain(unsubscribeUrl);
+    expect(renderBulletinEmail(view, links).html).not.toContain("nsubscribe");
+  });
+
   it("keeps the font stack from breaking the style attribute", () => {
     expect(email.html).not.toMatch(/style="[^"]*"Segoe/);
     expect(email.html).not.toMatch(/style="[^"]*"SFMono/);

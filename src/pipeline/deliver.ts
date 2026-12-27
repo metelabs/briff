@@ -4,6 +4,7 @@ import { sendMail, smtpConfig } from "@/lib/email/mailer";
 import { orgRecipients } from "@/lib/email/recipients";
 import { withOrg } from "@/lib/db/with-org";
 import { bulletinJobs, writeTargetJobs } from "@/lib/delivery-targets/deliver";
+import { unsubscribeHeaders, unsubscribeUrls } from "@/lib/email/unsubscribe";
 import { getEnv } from "@/lib/env";
 import { signFeedbackToken } from "@/lib/feedback-token";
 import type { Logger } from "@/lib/log";
@@ -36,7 +37,7 @@ export async function deliverBulletin(
   if (!view) throw new Error(`bulletin ${bulletinId} not found for org ${orgId}`);
   if (view.preview) throw new Error(`bulletin ${bulletinId} is a preview and is never emailed`);
 
-  const recipients = await orgRecipients(db, orgId);
+  const recipients = (await orgRecipients(db, orgId)).filter((r) => r.bulletinEmail);
   const smtp = smtpConfig();
   const errors: string[] = [];
   if (!smtp) {
@@ -45,8 +46,14 @@ export async function deliverBulletin(
   } else {
     for (const recipient of recipients) {
       const token = signFeedbackToken(env.BETTER_AUTH_SECRET, bulletinId, recipient.userId);
-      const email = renderBulletinEmail(view, { baseUrl: env.BETTER_AUTH_URL, token });
-      const result = await sendMail({ to: recipient.to, ...email }, smtp);
+      const unsubscribe = unsubscribeUrls(env, { userId: recipient.userId, orgId });
+      const email = renderBulletinEmail(view, {
+        baseUrl: env.BETTER_AUTH_URL,
+        token,
+        unsubscribeUrl: unsubscribe.page,
+      });
+      const headers = unsubscribeHeaders(unsubscribe.oneClick);
+      const result = await sendMail({ to: recipient.to, ...email, headers }, smtp);
       if (result.status === "sent") counts.emailsSent++;
       else if (result.status === "failed") {
         counts.emailsFailed++;
@@ -66,7 +73,9 @@ export async function deliverBulletin(
     await tx.bulletin.update({
       where: { id: bulletinId },
       data: {
-        emailStatus: !smtp ? "skipped" : counts.emailsSent > 0 ? "sent" : "failed",
+        // Every member unsubscribed: nothing to retry.
+        emailStatus:
+          !smtp || recipients.length === 0 ? "skipped" : counts.emailsSent > 0 ? "sent" : "failed",
         emailError: errors.length > 0 ? errors.join("; ").slice(0, 1000) : null,
         emailSentAt: counts.emailsSent > 0 ? new Date() : null,
       },

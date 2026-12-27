@@ -32,7 +32,9 @@ describe("tabAfterKey", () => {
 
 describe("ShowcaseTabs", () => {
   const html = renderToStaticMarkup(createElement(ShowcaseTabs, { tabs: TABS }));
-  const panels = [...html.matchAll(/<div id="([^"]+)" role="tabpanel" aria-labelledby="([^"]+)"( hidden="")?/g)];
+  const panels = [
+    ...html.matchAll(/<div id="([^"]+)" role="tabpanel" aria-labelledby="([^"]+)"( hidden="")?/g),
+  ];
 
   it("selects the first tab and keeps only it in the tab order", () => {
     expect(html.match(/aria-selected="true"/g)).toHaveLength(1);

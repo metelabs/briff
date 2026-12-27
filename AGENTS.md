@@ -152,7 +152,12 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   Actions call `auth.api.*` directly and skip Better Auth's limiter; sign-ins also per IP and account.
   Always pass `authHeaders()` to `auth.api.*`, never bare `headers()`: behind Cloudflare `X-Real-IP` is a
   shared edge address, and `src/lib/client-ip.ts` resolves the visitor. `orgRecipients` drops members
-  unverified 7 days after sign-up (`receivesDelivery`).
+  unverified 7 days after sign-up (`receivesDelivery`). A delivery address other than the account's is
+  used only after the link sent to it was confirmed (`User.deliveryEmailVerifiedAt`; always read the
+  address through `deliveryAddress`). Bulletin emails carry `List-Unsubscribe` (one-click POST to
+  `/api/unsubscribe`) and a footer link; both set `OrgMember.bulletinEmail` off, which only
+  `deliverBulletin` reads. The links are signed per purpose (`src/lib/email/mail-token.ts`) and
+  act on a POST only, never on opening the page.
 - Scan auth (`/api/scan`, `src/lib/scan/tokens.ts`): `Authorization: Bearer brf_<40 url-safe>`
   is a per-org `ScanToken` (created in Settings → Scan tokens, secret shown once, only its
   sha256 `tokenHash` and an 8-char `prefix` stored); the token decides the org and gets

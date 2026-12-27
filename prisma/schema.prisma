@@ -22,9 +22,12 @@ model User {
   emailVerified Boolean     @default(false)
   image         String?
   // Bulletin language (en; tr strings are kept but unused) and an optional delivery
-  // address (defaults to email).
+  // address (defaults to email), used only once a link sent to it was opened.
   language      String      @default("en")
   deliveryEmail String?
+  deliveryEmailVerifiedAt DateTime?
+  // Names the latest confirmation link; saving an address again makes older links void.
+  deliveryEmailNonce String?
   createdAt     DateTime    @default(now())
   updatedAt     DateTime    @updatedAt
   sessions      Session[]
@@ -172,6 +175,8 @@ model OrgMember {
   onboardedAt  DateTime?
   // Last visit to /alerts: the top bar's alerts dot counts new alerts created after it.
   alertsSeenAt DateTime?
+  // The weekly bulletin by email; off after an unsubscribe. Security alerts do not read it.
+  bulletinEmail Boolean  @default(true)
 
   @@unique([orgId, userId])
   @@index([userId])

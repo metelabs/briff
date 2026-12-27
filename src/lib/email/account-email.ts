@@ -88,3 +88,19 @@ export function renderVerificationEmail(
     instanceUrl,
   });
 }
+
+export function renderDeliveryConfirmationEmail(
+  url: string,
+  accountEmailAddress: string,
+  instanceUrl?: string
+): RenderedEmail {
+  return accountEmail({
+    subject: "Briff · confirm this delivery address",
+    heading: "Confirm this delivery address",
+    lead: `The Briff account ${accountEmailAddress} wants its bulletins and security alerts sent to this address.`,
+    action: "Confirm this address",
+    url,
+    note: "The link expires in three days. If you do not know this account, ignore this email: nothing is sent here until the link is confirmed.",
+    instanceUrl,
+  });
+}

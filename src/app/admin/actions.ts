@@ -8,6 +8,7 @@ import { lockOrgBilling } from "@/lib/billing/sync";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { renderTestEmail } from "@/lib/email/alert-email";
+import { deliveryAddress } from "@/lib/email/delivery-rule";
 import { sendMail } from "@/lib/email/mailer";
 import { PRODUCT_LANGUAGE } from "@/lib/i18n";
 import { getEnv, isCloud } from "@/lib/env";
@@ -45,9 +46,9 @@ export async function sendTestEmailAction(): Promise<AdminState> {
   const ctx = await requireAdminContext();
   const user = await getDb().user.findUniqueOrThrow({
     where: { id: ctx.userId },
-    select: { email: true, deliveryEmail: true },
+    select: { email: true, deliveryEmail: true, deliveryEmailVerifiedAt: true },
   });
-  const to = user.deliveryEmail ?? user.email;
+  const to = deliveryAddress(user);
   const result = await sendMail({
     to,
     ...renderTestEmail(PRODUCT_LANGUAGE, getEnv().BETTER_AUTH_URL),
