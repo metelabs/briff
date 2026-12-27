@@ -44,6 +44,7 @@ export async function scanCheck(ctx: JobContext): Promise<JobResult> {
   }
   const counts = { rescans: 0 };
   for (const org of githubAppConfig() ? orgs : []) {
+    await heartbeat();
     const installations = await withOrg(db, org.id).githubInstallation.findMany({
       where: { suspendedAt: null },
       select: { installationId: true },
