@@ -44,10 +44,25 @@ describe("fixPrompt", () => {
     expect(odd?.split("\n")[0]).toContain("`next # New task`");
   });
 
+  const viaParent = {
+    repos: ["tracker"],
+    command: "npm ls next",
+    text: "Update the packages that pull it in.",
+    installs: [
+      { repo: "tracker", name: "next", installed: ["15.2.3"], target: null, transitive: true },
+    ],
+  };
+
   it("asks for the parent when the package is only transitive", () => {
-    const text = fixPrompt({ ...group, direct: false });
-    expect(text).toContain("comes in through another one");
+    const text = fixPrompt({ ...group, direct: false, fixes: [viaParent] });
+    expect(text).toContain("- The package comes in through another one.");
     expect(text).not.toContain("Change no other dependency");
+  });
+
+  it("gives each repo its own rule when the package is direct in one and transitive in another", () => {
+    const text = fixPrompt({ ...group, fixes: [...group.fixes, viaParent] });
+    expect(text).toContain("- In garden, bakery: Change no other dependency.");
+    expect(text).toContain("- In tracker: The package comes in through another one.");
   });
 
   it("offers nothing once the installed versions are past the fix", () => {
