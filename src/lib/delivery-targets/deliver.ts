@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { queueMemberMail, retryTime, type MemberMailRetry } from "@/lib/email/member-mail";
 import { getEnv } from "@/lib/env";
 import { enqueueJobOnceIn, type JobWriter } from "@/lib/jobs/queue";
 import type { Logger } from "@/lib/log";
@@ -365,12 +366,13 @@ export async function enqueueAlertDeliveries(
 
 /**
  * After the same-day email: marks the emailed alerts delivered and queues the target jobs for
- * the urgent ones in one transaction, so an alert is never retired without its posts queued.
+ * the urgent ones, and the retries for members it did not reach, in one transaction, so an alert
+ * is never retired without them.
  */
 export async function markAlertsDelivered(
   db: PrismaClient,
   orgId: string,
-  args: { deliveredIds: string[]; urgentIds: string[] },
+  args: { deliveredIds: string[]; urgentIds: string[]; retries: readonly MemberMailRetry[] },
   log: Logger
 ): Promise<{ delivered: number; queued: number }> {
   let jobs: TargetJob[] = [];
@@ -385,6 +387,7 @@ export async function markAlertsDelivered(
       where: { id: { in: args.deliveredIds } },
       data: { deliveredAt: new Date() },
     });
+    await queueMemberMail(tx, args.retries, retryTime());
     return { delivered: res.count, queued: await writeTargetJobs(tx, jobs) };
   });
 }

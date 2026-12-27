@@ -8,8 +8,13 @@ import { onlyDueSources } from "@/sources/collect";
 import { SCHEDULE } from "./scheduler";
 
 describe("SCHEDULE", () => {
-  it("schedules every job type but the on-demand ones (GitHub App scan, billing email) exactly once", () => {
-    const onDemand: readonly string[] = ["github-scan", "deliver-target", "billing-notify"];
+  it("schedules every job type but the on-demand ones (GitHub App scan, single mails) exactly once", () => {
+    const onDemand: readonly string[] = [
+      "github-scan",
+      "deliver-target",
+      "billing-notify",
+      "member-mail",
+    ];
     const scheduled = JOB_TYPES.filter((t) => !onDemand.includes(t));
     expect(SCHEDULE.map((s) => s.type).sort()).toEqual([...scheduled].sort());
     for (const entry of SCHEDULE) expect(cron.validate(entry.cron)).toBe(true);

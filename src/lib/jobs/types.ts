@@ -16,6 +16,8 @@ export const JOB_TYPES = [
   "billing-notify",
   // One Slack / webhook post: payload { orgId, targetId, event, ... } (src/lib/delivery-targets).
   "deliver-target",
+  // One member's mail that failed: payload { orgId, userId, kind, mail } (src/lib/email/member-mail.ts).
+  "member-mail",
 ] as const;
 
 export type JobType = (typeof JOB_TYPES)[number];

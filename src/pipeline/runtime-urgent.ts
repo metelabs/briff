@@ -3,7 +3,13 @@ import { withOrg } from "@/lib/db/with-org";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { getEnv } from "@/lib/env";
 import { renderUrgentEmail } from "@/lib/email/alert-email";
-import { sendMail, smtpConfig } from "@/lib/email/mailer";
+import { smtpConfig } from "@/lib/email/mailer";
+import {
+  mailMembers,
+  queueMemberMail,
+  retryTime,
+  type MemberMailRetry,
+} from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import type { Logger } from "@/lib/log";
 import { RUNTIME_SECURITY_REASON } from "@/lib/runtime-security";
@@ -196,22 +202,25 @@ async function deliverRuntimeUrgent(
     );
     const kindOf = new Map(pending.map((p) => [p.matchId, p.followUp?.kind ?? ("new" as const)]));
     const fixCarried = new Set(plan.fixCarried);
-    const markHandled = async (ids: readonly string[]) => {
-      for (const id of ids) {
-        const m = byId.get(id);
-        if (!m) continue;
-        await scoped.itemMatch.update({
-          where: { id },
-          data: handledMatchUpdate(
-            m,
-            plan.covered[id] ?? [],
-            kindOf.get(id) ?? "new",
-            now,
-            fixCarried.has(id)
-          ),
-        });
-      }
-    };
+    /** The retries go with the marks: neither may exist without the other. */
+    const markHandled = async (ids: readonly string[], retries: readonly MemberMailRetry[] = []) =>
+      scoped.$transaction(async (own) => {
+        await queueMemberMail(own, retries, retryTime());
+        for (const id of ids) {
+          const m = byId.get(id);
+          if (!m) continue;
+          await own.itemMatch.update({
+            where: { id },
+            data: handledMatchUpdate(
+              m,
+              plan.covered[id] ?? [],
+              kindOf.get(id) ?? "new",
+              now,
+              fixCarried.has(id)
+            ),
+          });
+        }
+      });
     if (plan.skip.length > 0) {
       await markHandled(plan.skip);
       counts.runtimeUrgentSkipped += plan.skip.length;
@@ -232,24 +241,20 @@ async function deliverRuntimeUrgent(
     }
 
     const recipients = await orgRecipients(db, org.id);
-    let sent = 0;
-    for (const recipient of recipients) {
-      await heartbeat();
-      const result = await sendMail(
-        {
-          to: recipient.to,
-          ...renderUrgentEmail(recipient.language, plan.items, env.BETTER_AUTH_URL),
-        },
-        smtp
-      );
-      if (result.status === "sent") sent++;
-      else log.warn({ orgId: org.id, result }, "collect: runtime urgent email not sent");
-    }
-    counts.runtimeUrgentEmails += sent;
+    const mail = await mailMembers({
+      orgId: org.id,
+      kind: "security",
+      recipients,
+      render: (recipient) => renderUrgentEmail(recipient.language, plan.items, env.BETTER_AUTH_URL),
+      smtp,
+      log,
+      heartbeat,
+    });
+    counts.runtimeUrgentEmails += mail.sent;
     // Covered once a member got it. No recipients or a total failure stays pending: a member
     // added later, or the next run, still gets it while the item is young enough.
-    if (sent > 0) {
-      await markHandled(plan.send);
+    if (mail.sent > 0) {
+      await markHandled(plan.send, mail.retries);
       counts.runtimeUrgentFollowUps += plan.send.filter((id) => kindOf.get(id) !== "new").length;
     } else if (recipients.length === 0) {
       counts.runtimeUrgentNoRecipients += plan.items.length;

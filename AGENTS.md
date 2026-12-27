@@ -406,7 +406,15 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 ## Worker and jobs
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`,
-  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target`, `member-mail` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+- Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
+  never repeats the others' and is never dropped. The caller writes the returned `retries` with
+  `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
+  (12 attempts, about 6 h; `bulletin` names the edition: its email status follows, and a rewritten one is not sent) that resolves the address again, skips a member who left or unsubscribed,
+  drops the mail from its payload when done and alerts the operator when it gives up. An address its
+  own server refuses (`addressRefused`) is not retried. Triage's urgent mail is queued only,
+  in the transaction that stores the triage rows (`storeUrgent`): a triaged item never comes back. When no member of any org could be reached,
+  security-scan keeps the alerts pending and fails, so it runs again soon.
 - deliver-target (docs/INTEGRATIONS.md): `deliverBulletin` and the security-scan email pass (after an email went out
   for new critical/high alerts) enqueue one job per matching enabled target with `enqueueJobOnce` (dedupe key
   `deliver:<targetId>:<bulletinId | alerts-<hash of the alert ids>>`, never re-created in any status), so a target
