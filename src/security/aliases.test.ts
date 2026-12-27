@@ -86,6 +86,18 @@ describe("mergeAliasGroup fallbacks", () => {
       ...extra,
     });
 
+  it("stays critical when a malicious release has a milder GHSA twin", () => {
+    const out = mergeAliasGroup(
+      [
+        record("GHSA-aaaa-bbbb-cccc", { database_specific: { severity: "LOW" } }),
+        record("MAL-2026-7", { aliases: ["GHSA-aaaa-bbbb-cccc"] }),
+      ],
+      "acme-http",
+      "PyPI"
+    );
+    expect(out).toMatchObject({ osvId: "GHSA-aaaa-bbbb-cccc", severity: "CRITICAL" });
+  });
+
   it("prefers the CVE record over a native one and inherits what it lacks", () => {
     const out = mergeAliasGroup(
       [

@@ -1,7 +1,7 @@
 import semver from "semver";
 
 import { severityLabel, severityRank } from "@/security/plan";
-import { affectedInstalls, fixedVersionFor, type OsvRange } from "@/sources/osv";
+import { affectedInstalls, fixedVersionFor, isMalware, type OsvRange } from "@/sources/osv";
 
 import { declarationOf, mergeFixedLists, type AlertRow } from "./alert-rows";
 import { asEcosystem, type Ecosystem, type PackageManager } from "@scan/ecosystems";
@@ -59,6 +59,7 @@ export interface AlertGroupRow extends AlertRow {
 
 export interface FixWording {
   noLineFix: string;
+  malware: string;
   fixedIn: string;
   transitive: string;
 }
@@ -194,6 +195,8 @@ export function alertGroupsOf(
     /** Affected versions repos have only transitively (shown on the `npm ls` line). */
     transitiveFixes: RepoFix[];
     unknownRepos: Set<string>;
+    /** Repos with a malicious release of the package. */
+    malwareRepos: Set<string>;
     installedKnown: boolean;
   }
   const groups = new Map<string, Acc>();
@@ -211,6 +214,7 @@ export function alertGroupsOf(
       repoFixes: [],
       transitiveFixes: [],
       unknownRepos: new Set(),
+      malwareRepos: new Set(),
       installedKnown: false,
     };
     g.advisories.set(r.advisory.osvId, {
@@ -221,6 +225,8 @@ export function alertGroupsOf(
       fallback: r.advisory.fixedVersion,
     });
     g.allRepos.add(r.repo.name);
+    const aliases = Array.isArray(r.advisory.aliases) ? r.advisory.aliases : [];
+    if (isMalware([r.advisory.osvId, ...aliases])) g.malwareRepos.add(r.repo.name);
     const ranges = r.advisory.affected as OsvRange[];
     if (r.installedVersions.length === 0) {
       // No dependency row: the relation is unknown and treated as direct, without a fix.
@@ -285,14 +291,27 @@ export function alertGroupsOf(
         severities.set(label, (severities.get(label) ?? 0) + 1);
       }
       const direct = [...g.directRepos].sort();
-      const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r)).sort();
-      const fixes = [
+      const malware = [...g.malwareRepos].sort();
+      // Removing it is a malware repo's only step: no upgrade next to it.
+      const clean = (repo: string) => !g.malwareRepos.has(repo);
+      const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r) && clean(r)).sort();
+      const fixes: AlertFixLine[] = [
+        ...(malware.length > 0
+          ? [
+              {
+                repos: malware,
+                command: null,
+                text: `${malware.join(", ")}: ${wording.malware}`,
+                installs: [],
+              },
+            ]
+          : []),
         ...directFixes(
           packageName,
           g.ecosystem,
-          direct,
-          g.repoFixes,
-          [...g.unknownRepos].sort(),
+          direct.filter(clean),
+          g.repoFixes.filter((f) => clean(f.repo)),
+          [...g.unknownRepos].filter(clean).sort(),
           advisories.map((a) => a.fallback),
           g.installedKnown,
           wording

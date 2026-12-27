@@ -137,6 +137,7 @@ export default async function AlertsPage({
   const withInstalls = await attachInstalls(db, rows);
   const wording = {
     noLineFix: t.no_line_fix,
+    malware: t.malware_fix,
     fixedIn: t.fixed,
     transitive: "update the packages that pull it in",
   };

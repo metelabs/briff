@@ -8,7 +8,14 @@ import { smtpConfig } from "@/lib/email/mailer";
 import { mailMembers } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { getEnv } from "@/lib/env";
-import { fetchOsvVuln, queryOsvBatchHits, type OsvRange, type OsvVuln } from "@/sources/osv";
+import {
+  fetchOsvVuln,
+  isMalware,
+  queryOsvBatchHits,
+  type OsvRange,
+  type OsvVuln,
+} from "@/sources/osv";
+import { JobLockLostError } from "@/lib/jobs/queue";
 import type { JobContext, JobResult } from "@/worker/types";
 import { ECOSYSTEMS, isEcosystem, type Ecosystem } from "@scan/ecosystems";
 
@@ -355,6 +362,7 @@ export async function securityScan({
     emailsSent: 0,
     emailsFailed: 0,
     orgsUnreached: 0,
+    orgErrors: 0,
   };
 
   // Merging duplicate advisories moves alerts of every org, whatever the scope.
@@ -506,7 +514,7 @@ export async function securityScan({
   }));
 
   const smtp = smtpConfig();
-  for (const org of orgs) {
+  const settleOrg = async (org: { id: string }): Promise<void> => {
     const scoped = withOrg(db, org.id);
     const orgMatches = matches
       .map((m) => ({
@@ -630,6 +638,7 @@ export async function securityScan({
             advisory: {
               select: {
                 osvId: true,
+                aliases: true,
                 summary: true,
                 severity: true,
                 affected: true,
@@ -686,6 +695,7 @@ export async function securityScan({
             severity: adv.severity,
             affected: adv.affected as unknown as OsvRange[],
             fallbackFixed: adv.fixedVersion,
+            malware: isMalware([adv.osvId, ...(stringList(adv.aliases) ?? [])]),
             repos: [],
           };
           const dep = atRisk.get(alertKey(alert.advisoryId, alert.repoId));
@@ -741,7 +751,19 @@ export async function securityScan({
       },
       { maxWait: 10_000, timeout: DELIVERY_LOCK_HOLD_MS }
     );
+  };
+  // One org's failure must not cost the orgs after it their alerts.
+  const failedOrgs: unknown[] = [];
+  for (const org of orgs) {
+    try {
+      await settleOrg(org);
+    } catch (err) {
+      if (err instanceof JobLockLostError) throw err;
+      failedOrgs.push(err);
+      log.error({ err, orgId: org.id }, "security: org failed");
+    }
   }
+  counts.orgErrors = failedOrgs.length;
 
   if (!smtp && counts.alertsNew + counts.alertsBacklog > 0) {
     log.warn(
@@ -750,6 +772,10 @@ export async function securityScan({
     );
   }
   log.info(counts, "security: done");
+  if (failedOrgs.length > 0)
+    throw new Error(`security: ${failedOrgs.length} of ${orgs.length} orgs failed`, {
+      cause: failedOrgs[0],
+    });
   // The alerts are stored and still pending: failing the job tries again soon and, if the relay
   // stays down, tells the operator.
   if (counts.orgsUnreached > 0 && counts.emailsSent === 0)

@@ -14,6 +14,12 @@ PHP, Python and the others) every hour.
   runs gets its own email within the hour, with what each repo runs and what to move to. When the fix is published after an advance notice, or a
   newly scanned repo turns out to be affected, a short follow-up says so.
 
+## Malicious releases
+
+Some advisories are not about a flaw but about a release that attacks whoever installs it. They are
+always critical. Updating is not enough: remove the package, then replace every secret that the
+machines and CI runs that installed it could read.
+
 ## Where the emails go
 
 To every member's account email, or to the delivery address set in Settings → Delivery. A new

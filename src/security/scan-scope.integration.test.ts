@@ -23,6 +23,7 @@ const sent = vi.hoisted(() => [] as { to: string }[]);
 const mail = vi.hoisted(() => ({
   afterSend: null as null | (() => void),
   failing: new Set<string>(),
+  crashing: new Set<string>(),
 }));
 
 vi.mock("@/sources/osv", async (importOriginal) => {
@@ -45,6 +46,7 @@ vi.mock("@/sources/osv", async (importOriginal) => {
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => ({ host: "h", port: 587, user: "u", pass: "p", from: "f@example.com" }),
   sendMail: async (msg: MailMessage) => {
+    if (mail.crashing.has(msg.to)) throw new Error("relay bug");
     if (mail.failing.has(msg.to)) return { status: "failed", error: "421 try later" };
     sent.push({ to: msg.to });
     mail.afterSend?.();
@@ -230,6 +232,7 @@ describe.skipIf(!url)("security-scan scoped to one org", () => {
     const cleanup = async () => {
       mail.afterSend = null;
       mail.failing.clear();
+      mail.crashing.clear();
       vi.restoreAllMocks();
       await db.job.deleteMany({
         where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
@@ -288,6 +291,24 @@ describe.skipIf(!url)("security-scan scoped to one org", () => {
       expect((await alertOf(orgId)).deliveredAt).not.toBeNull();
     } finally {
       await cleanup();
+    }
+  });
+
+  it("alerts the other orgs when one org fails, and still fails the run", async () => {
+    // One on each side of the failing org, whatever order the orgs come in.
+    const orgsHere = [
+      await orgWithTwoMembers("f"),
+      await orgWithTwoMembers("g"),
+      await orgWithTwoMembers("h"),
+    ];
+    mail.crashing.add(orgsHere[1].emails[0]);
+    try {
+      await expect(run({})).rejects.toThrow(/1 of \d+ orgs failed/);
+      expect((await alertOf(orgsHere[0].orgId)).deliveredAt).not.toBeNull();
+      expect((await alertOf(orgsHere[1].orgId)).deliveredAt).toBeNull();
+      expect((await alertOf(orgsHere[2].orgId)).deliveredAt).not.toBeNull();
+    } finally {
+      for (const o of orgsHere) await o.cleanup();
     }
   });
 });
