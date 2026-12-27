@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
+import { withOrg } from "@/lib/db/with-org";
 import type { JobWriter } from "@/lib/jobs/queue";
 import type { Logger } from "@/lib/log";
 import type { JobContext, JobResult } from "@/worker/types";
@@ -21,6 +22,8 @@ const payloadSchema = z.object({
   orgId: z.string(),
   userId: z.string(),
   kind: z.enum(["bulletin", "security"]),
+  /** Set for a bulletin: its stored email status follows the outcome. */
+  bulletinId: z.string().optional(),
   mail: z.object({
     subject: z.string(),
     html: z.string(),
@@ -44,6 +47,7 @@ export interface MemberMailOutcome {
 export interface MemberMailArgs {
   orgId: string;
   kind: MemberMailKind;
+  bulletinId?: string;
   recipients: readonly Recipient[];
   render: (recipient: Recipient) => Omit<MailMessage, "to">;
   smtp: SmtpConfig;
@@ -57,7 +61,13 @@ export async function mailMembers(args: MemberMailArgs): Promise<MemberMailOutco
   const out: MemberMailOutcome = { sent: 0, failed: 0, retries: [], errors: [] };
   for (const recipient of args.recipients) {
     const mail = args.render(recipient);
-    const retry = { orgId: args.orgId, userId: recipient.userId, kind: args.kind, mail };
+    const retry = {
+      orgId: args.orgId,
+      userId: recipient.userId,
+      kind: args.kind,
+      bulletinId: args.bulletinId,
+      mail,
+    };
     if (args.sendUntil !== undefined && Date.now() > args.sendUntil) {
       out.retries.push(retry);
       continue;
@@ -81,10 +91,13 @@ export async function mailMembers(args: MemberMailArgs): Promise<MemberMailOutco
   return out;
 }
 
+/** When a member whose send just failed is tried again. */
+export const retryTime = (now = new Date()) => new Date(now.getTime() + 30_000);
+
 export async function queueMemberMail(
   tx: Pick<JobWriter, "job">,
   retries: readonly MemberMailRetry[],
-  now = new Date()
+  runAfter: Date
 ): Promise<number> {
   for (const retry of retries) {
     await tx.job.create({
@@ -92,7 +105,7 @@ export async function queueMemberMail(
         type: "member-mail",
         dedupeKey: `member-mail:${randomUUID()}`,
         payload: retry satisfies Prisma.InputJsonObject,
-        runAfter: new Date(now.getTime() + 30_000),
+        runAfter,
         maxAttempts: MAX_ATTEMPTS,
       },
       select: { id: true },
@@ -101,10 +114,35 @@ export async function queueMemberMail(
   return retries.length;
 }
 
-/** The mail names the org's repos, so a finished job keeps only who it was for. */
-async function dropMail(db: PrismaClient, jobId: string, retry: MemberMailRetry) {
-  const { orgId, userId, kind } = retry;
-  await db.job.updateMany({ where: { id: jobId }, data: { payload: { orgId, userId, kind } } });
+/**
+ * Ends a job's part: the mail names the org's repos, so only who it was for stays in the payload.
+ * A bulletin nobody has received yet gets its send date, or, once no other member's job is left,
+ * the status that says it was not sent.
+ */
+async function settle(
+  db: PrismaClient,
+  jobId: string,
+  { orgId, userId, kind, bulletinId }: MemberMailRetry,
+  outcome: "sent" | "failed" | "skipped"
+) {
+  await withOrg(db, orgId).$transaction(async (tx) => {
+    await tx.job.updateMany({ where: { id: jobId }, data: { payload: { orgId, userId, kind } } });
+    if (!bulletinId) return;
+    const undelivered = { id: bulletinId, emailStatus: "sent" as const, emailSentAt: null };
+    if (outcome === "sent") {
+      await tx.bulletin.updateMany({ where: undelivered, data: { emailSentAt: new Date() } });
+      return;
+    }
+    const others = await tx.job.count({
+      where: {
+        type: "member-mail",
+        status: { in: ["pending", "running"] },
+        payload: { path: ["bulletinId"], equals: bulletinId },
+      },
+    });
+    if (others === 0)
+      await tx.bulletin.updateMany({ where: undelivered, data: { emailStatus: outcome } });
+  });
 }
 
 /**
@@ -117,15 +155,15 @@ export async function memberMail(ctx: JobContext): Promise<JobResult> {
   const retry = payloadSchema.parse(ctx.payload);
   const recipient = (await orgRecipients(db, retry.orgId)).find((r) => r.userId === retry.userId);
   if (!recipient || (retry.kind === "bulletin" && !recipient.bulletinEmail)) {
-    await dropMail(db, jobId, retry);
+    await settle(db, jobId, retry, "skipped");
     return { counts: { skipped: 1 } };
   }
   await ctx.heartbeat();
   const result = await sendMail({ to: recipient.to, ...retry.mail });
   if (result.status === "sent" || (result.status === "failed" && result.permanent)) {
     // The mail is out: a failed clean-up must not run the job, and send it, again.
-    await dropMail(db, jobId, retry).catch((err: unknown) =>
-      log.warn({ err, jobId }, "member mail: payload not cleared")
+    await settle(db, jobId, retry, result.status === "sent" ? "sent" : "failed").catch(
+      (err: unknown) => log.warn({ err, jobId }, "member mail: outcome not stored")
     );
     if (result.status === "sent") return { counts: { sent: 1 } };
     log.warn(
@@ -134,7 +172,7 @@ export async function memberMail(ctx: JobContext): Promise<JobResult> {
     );
     return { counts: { refused: 1 } };
   }
-  if ((ctx.attempt ?? 1) >= (ctx.maxAttempts ?? 1)) await dropMail(db, jobId, retry);
+  if ((ctx.attempt ?? 1) >= (ctx.maxAttempts ?? 1)) await settle(db, jobId, retry, "failed");
   throw new Error(
     `member-mail: not sent: ${result.status === "failed" ? result.error : result.reason}`
   );

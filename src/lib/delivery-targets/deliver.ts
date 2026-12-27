@@ -6,7 +6,7 @@ import { z } from "zod";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { queueMemberMail, type MemberMailRetry } from "@/lib/email/member-mail";
+import { queueMemberMail, retryTime, type MemberMailRetry } from "@/lib/email/member-mail";
 import { getEnv } from "@/lib/env";
 import { enqueueJobOnceIn, type JobWriter } from "@/lib/jobs/queue";
 import type { Logger } from "@/lib/log";
@@ -387,7 +387,7 @@ export async function markAlertsDelivered(
       where: { id: { in: args.deliveredIds } },
       data: { deliveredAt: new Date() },
     });
-    await queueMemberMail(tx, args.retries);
+    await queueMemberMail(tx, args.retries, retryTime());
     return { delivered: res.count, queued: await writeTargetJobs(tx, jobs) };
   });
 }

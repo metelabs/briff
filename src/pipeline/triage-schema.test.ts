@@ -10,9 +10,9 @@ import {
   isUrgentBucket,
   splitRuleMinor,
   triageInput,
-  urgentForOrg,
   type TriageCandidate,
 } from "./triage";
+import { urgentForOrg } from "./triage-urgent";
 import { interpretTriage, parseDueDate, triageOutputSchema } from "./triage-schema";
 
 const fixture: unknown = JSON.parse(

@@ -1,10 +1,7 @@
 import { withOrg } from "@/lib/db/with-org";
-import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { getEnv } from "@/lib/env";
-import { renderUrgentEmail, type UrgentItem } from "@/lib/email/alert-email";
+import type { UrgentItem } from "@/lib/email/alert-email";
 import { smtpConfig } from "@/lib/email/mailer";
-import { mailMembers, queueMemberMail } from "@/lib/email/member-mail";
-import { orgRecipients } from "@/lib/email/recipients";
 import { getLlm, jsonMany, TokenMeter, type JsonRequest, type LlmClient } from "@/llm/client";
 import { loadPrompt } from "@/llm/prompts";
 import type { JobContext, JobResult } from "@/worker/types";
@@ -18,6 +15,7 @@ import {
   type TriageDecision,
 } from "./triage-schema";
 import { RULE_MODEL, RULE_VERSION } from "./triage-rule";
+import { storeUrgent, type UrgentTriage } from "./triage-urgent";
 import { ruleMinorReason } from "./versions";
 
 // triage-items (plan §7.5): only items that the deterministic matcher tied to an
@@ -114,40 +112,6 @@ export function splitRuleMinor<T extends { title: string }>(
  */
 export function isUrgentBucket(bucket: Bucket): bucket is UrgentItem["bucket"] {
   return bucket === "security";
-}
-
-interface UrgentCandidate {
-  itemId: string;
-  title: string;
-  url: string;
-  sourceName: string;
-  bucket: UrgentItem["bucket"];
-  reason: string;
-}
-
-/** Urgent items this org should hear about now: matched, and not only via excluded repos. */
-export function urgentForOrg(
-  urgent: UrgentCandidate[],
-  matches: { itemId: string; repoIds: string[] }[],
-  includedRepos: ReadonlyMap<string, string>
-): UrgentItem[] {
-  const byItem = new Map(matches.map((m) => [m.itemId, m.repoIds]));
-  return urgent.flatMap((u) => {
-    const repoIds = byItem.get(u.itemId);
-    if (!repoIds) return [];
-    const visible = repoIds.filter((id) => includedRepos.has(id));
-    if (repoIds.length > 0 && visible.length === 0) return [];
-    return [
-      {
-        title: u.title,
-        url: u.url,
-        bucket: u.bucket,
-        reason: u.reason,
-        sourceName: u.sourceName,
-        affectedRepos: [...new Set(visible.map((id) => includedRepos.get(id) as string))].sort(),
-      },
-    ];
-  });
 }
 
 export async function triageItems({ db, log, heartbeat }: JobContext): Promise<JobResult> {
@@ -249,7 +213,8 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
     matchedVia: r.matches[0]?.reason ?? "",
   }));
   const prompt = loadPrompt("triage");
-  const urgent: UrgentCandidate[] = [];
+  // Stored together with their mail below: a triaged item never comes back to this job.
+  const urgent: UrgentTriage[] = [];
 
   // Every request of 20 items goes into one Message Batch (or one call each without batching).
   const batches: TriageCandidate[][] = [];
@@ -283,21 +248,31 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
 
     for (const decision of result.decisions) {
       const item = batch[decision.ref - 1];
-      const created = await db.itemTriage.createMany({
-        data: [
-          {
+      const row = {
+        itemId: item.id,
+        bucket: decision.bucket,
+        reason: decision.reason,
+        packages: decision.packages,
+        dueAt: decision.dueAt,
+        dueWhat: decision.dueWhat,
+        model: result.model,
+        promptVersion: prompt.version,
+      };
+      if (isUrgentBucket(decision.bucket)) {
+        urgent.push({
+          row,
+          item: {
             itemId: item.id,
+            title: item.title,
+            url: item.url,
+            sourceName: item.sourceName,
             bucket: decision.bucket,
             reason: decision.reason,
-            packages: decision.packages,
-            dueAt: decision.dueAt,
-            dueWhat: decision.dueWhat,
-            model: result.model,
-            promptVersion: prompt.version,
           },
-        ],
-        skipDuplicates: true,
-      });
+        });
+        continue;
+      }
+      const created = await db.itemTriage.createMany({ data: [row], skipDuplicates: true });
       if (created.count === 0) continue;
       counts.triaged++;
 
@@ -325,16 +300,6 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
           counts.deadlines++;
         }
       }
-      if (isUrgentBucket(decision.bucket)) {
-        urgent.push({
-          itemId: item.id,
-          title: item.title,
-          url: item.url,
-          sourceName: item.sourceName,
-          bucket: decision.bucket,
-          reason: decision.reason,
-        });
-      }
     }
   }
 
@@ -343,46 +308,12 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
   }
 
   counts.urgent = urgent.length;
-  const smtp = smtpConfig();
-  if (urgent.length > 0 && env.BRIFF_URGENT_EMAIL && smtp) {
-    for (const org of orgs) {
-      const scoped = withOrg(db, org.id);
-      const [matches, repos] = await Promise.all([
-        scoped.itemMatch.findMany({
-          where: { itemId: { in: urgent.map((u) => u.itemId) } },
-          select: { itemId: true, repoIds: true },
-        }),
-        scoped.repo.findMany({ where: SECURITY_ALERT_REPOS, select: { id: true, name: true } }),
-      ]);
-      // Every stream set to the weekly bulletin only: stack-wide items stay quiet too.
-      if (repos.length === 0 && (await scoped.repo.count({ where: { included: true } })) > 0)
-        continue;
-      const items = urgentForOrg(
-        urgent,
-        matches.map((m) => ({
-          itemId: m.itemId,
-          repoIds: Array.isArray(m.repoIds) ? m.repoIds.map(String) : [],
-        })),
-        new Map(repos.map((r) => [r.id, r.name]))
-      );
-      if (items.length === 0) continue;
-      const mail = await mailMembers({
-        orgId: org.id,
-        kind: "security",
-        recipients: await orgRecipients(db, org.id),
-        render: (recipient) => renderUrgentEmail(recipient.language, items, env.BETTER_AUTH_URL),
-        smtp,
-        log,
-      });
-      counts.urgentEmails += mail.sent;
-      // An item is triaged once, so this pass never comes back to it: every failure is queued.
-      await queueMemberMail(db, mail.retries);
-    }
-  } else if (urgent.length > 0) {
-    log.info(
-      { urgent: urgent.length, flag: env.BRIFF_URGENT_EMAIL, smtp: smtp !== null },
-      "triage: urgent email off"
-    );
+  if (urgent.length > 0) {
+    const mailOn = env.BRIFF_URGENT_EMAIL && smtpConfig() !== null;
+    if (!mailOn) log.info({ urgent: urgent.length }, "triage: urgent email off");
+    const stored = await storeUrgent(db, mailOn ? orgs : [], urgent);
+    counts.triaged += stored.triaged;
+    counts.urgentEmails = stored.mails;
   }
 
   log.info(counts, "triage: done");

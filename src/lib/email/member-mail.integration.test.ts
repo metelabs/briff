@@ -23,7 +23,7 @@ vi.mock("./mailer", async (importOriginal) => ({
   },
 }));
 
-const { memberMail, queueMemberMail } = await import("./member-mail");
+const { memberMail, queueMemberMail, retryTime } = await import("./member-mail");
 
 describe.skipIf(!url)("member-mail job against Postgres", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
@@ -36,8 +36,12 @@ describe.skipIf(!url)("member-mail job against Postgres", () => {
     db.job.findMany({
       where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
     });
-  async function queued(kind: "bulletin" | "security") {
-    await queueMemberMail(db, [{ orgId, userId, kind, mail: { ...mail, headers } }]);
+  async function queued(kind: "bulletin" | "security", bulletinId?: string) {
+    await queueMemberMail(
+      db,
+      [{ orgId, userId, kind, mail: { ...mail, headers }, bulletinId }],
+      retryTime()
+    );
     const [job] = await jobs();
     const attempt = (n: number) =>
       memberMail({
@@ -101,5 +105,41 @@ describe.skipIf(!url)("member-mail job against Postgres", () => {
     await withOrg(db, orgId).orgMember.updateMany({ data: { bulletinEmail: false } });
     expect((await attempt(1)).counts).toEqual({ skipped: 1 });
     expect(relay.sent).toEqual([]);
+  });
+
+  it("gives a bulletin nobody had received its send date, or the failed status", async () => {
+    const scoped = withOrg(db, orgId);
+    await scoped.orgMember.updateMany({ data: { bulletinEmail: true } });
+    const { id } = await scoped.bulletin.create({
+      data: {
+        orgId,
+        weekStart: new Date("2026-12-21T00:00:00Z"),
+        subject: "s",
+        summary: "s",
+        inputHash: "h",
+        model: "m",
+        promptVersion: "p",
+        emailStatus: "sent",
+      },
+    });
+    const stored = () =>
+      scoped.bulletin.findFirstOrThrow({
+        where: { id },
+        select: { emailStatus: true, emailSentAt: true },
+      });
+
+    relay.answer = { status: "failed", error: "421 try later" };
+    const failing = await queued("bulletin", id);
+    await db.job.update({ where: { id: failing.job.id }, data: { status: "running" } });
+    await expect(failing.attempt(1)).rejects.toThrow();
+    expect(await stored()).toEqual({ emailStatus: "sent", emailSentAt: null });
+    await expect(failing.attempt(failing.job.maxAttempts)).rejects.toThrow();
+    expect(await stored()).toEqual({ emailStatus: "failed", emailSentAt: null });
+
+    await scoped.bulletin.updateMany({ where: { id }, data: { emailStatus: "sent" } });
+    await db.job.deleteMany({ where: { id: failing.job.id } });
+    relay.answer = { status: "sent", messageId: "m" };
+    await (await queued("bulletin", id)).attempt(1);
+    expect((await stored()).emailSentAt).not.toBeNull();
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { inScope } from "@/pipeline/bulletin";
-import { urgentForOrg } from "@/pipeline/triage";
+import { urgentForOrg } from "@/pipeline/triage-urgent";
 
 // removeRepo leaves the removed id in ItemMatch.repoIds. Readers must treat it like a repo
 // that is not included; dropping it instead could empty the list, which means "stack-wide".

@@ -1,7 +1,12 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { renderBulletinEmail } from "@/lib/email/bulletin-email";
 import { smtpConfig } from "@/lib/email/mailer";
-import { mailMembers, queueMemberMail, type MemberMailRetry } from "@/lib/email/member-mail";
+import {
+  mailMembers,
+  queueMemberMail,
+  retryTime,
+  type MemberMailRetry,
+} from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { withOrg } from "@/lib/db/with-org";
 import { bulletinJobs, writeTargetJobs } from "@/lib/delivery-targets/deliver";
@@ -49,6 +54,7 @@ export async function deliverBulletin(
     const mail = await mailMembers({
       orgId,
       kind: "bulletin",
+      bulletinId,
       recipients,
       render: (recipient) => {
         const unsubscribe = unsubscribeUrls(env, { userId: recipient.userId, orgId });
@@ -93,7 +99,7 @@ export async function deliverBulletin(
         emailSentAt: counts.emailsSent > 0 ? new Date() : null,
       },
     });
-    await queueMemberMail(tx, retries);
+    await queueMemberMail(tx, retries, retryTime());
     return writeTargetJobs(tx, jobs);
   });
   return counts;

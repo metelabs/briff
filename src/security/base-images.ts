@@ -6,7 +6,7 @@ import { withOrg } from "@/lib/db/with-org";
 import { MUTED_ALERT_REPOS, SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { renderBaseImageAlertEmail, type BaseImageEmailGroup } from "@/lib/email/alert-email";
 import { smtpConfig } from "@/lib/email/mailer";
-import { mailMembers, queueMemberMail } from "@/lib/email/member-mail";
+import { mailMembers, queueMemberMail, retryTime } from "@/lib/email/member-mail";
 import { orgRecipients } from "@/lib/email/recipients";
 import { getEnv } from "@/lib/env";
 import { lineLifecycle, lowestSupportedLineAbove } from "@/lib/runtime-eol";
@@ -489,7 +489,7 @@ export async function baseImageScan({ db, log, heartbeat }: JobContext): Promise
               where: { id: { in: ready.flat().map((a) => a.id) }, deliveredAt: null },
               data: { deliveredAt: new Date() },
             });
-            await queueMemberMail(own, mail.retries);
+            await queueMemberMail(own, mail.retries, retryTime());
           });
       },
       { maxWait: 10_000, timeout: 30 * 60_000 }
