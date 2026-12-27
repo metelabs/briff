@@ -1,6 +1,8 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 
+import { isDevelopment } from "@/lib/env";
+
 // Every page passes here for its Content-Security-Policy; uploads, webhooks and files do not.
 //
 // `/` is also two pages: the dashboard for a member, the public landing page for everyone else.
@@ -30,7 +32,7 @@ export function contentSecurityPolicy(nonce: string, dev: boolean): string {
 export function proxy(request: NextRequest): NextResponse {
   const policy = contentSecurityPolicy(
     Buffer.from(crypto.randomUUID()).toString("base64"),
-    process.env.NODE_ENV === "development"
+    isDevelopment()
   );
   // Next.js reads the nonce from the request header and puts it on its own scripts.
   const headers = new Headers(request.headers);
