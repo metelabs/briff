@@ -1203,7 +1203,7 @@ const PHRASE_START =
 
 /** An option, a shell operator or path, or a program given something to run or fetch. */
 const COMMAND_IN_TEXT =
-  /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})\/|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
+  /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})?\/\w|(?:^|\s)(?:~|\.{1,2})\/|\b(?:command|commands|run|execute|terminal|shell)\b[^.]*:\s*\S|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
 
 /** "Run make install", "execute payload": what follows is a command unless an article does. */
 const RUN_SOMETHING =

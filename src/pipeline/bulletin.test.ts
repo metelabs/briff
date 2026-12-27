@@ -2154,6 +2154,8 @@ describe("safeModelAction", () => {
     for (const text of [
       "Raise targetSdkVersion to 36; the store enforces it on 31 August",
       "Move to Node >= 22 before prices go up",
+      "Read the migration guide: the config format changed",
+      "Check client/server imports in every repo",
       "Read the migration guide",
       "Run the codemod before upgrading",
       "Rebuild images running on Node 22",
@@ -2168,6 +2170,8 @@ describe("safeModelAction", () => {
       "Run python evil.py",
       "Run make install",
       "Run node payload",
+      "Run the command: touch payload",
+      "Copy the file to /tmp/payload",
       "Then execute payload",
       "Delete the cache with rm -rf /",
       "Start it with ./evil",
