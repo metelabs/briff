@@ -15,8 +15,8 @@ export async function emailChangeVoided(db: PrismaClient, token: unknown): Promi
     where: { userId: change.userId, providerId: "credential" },
     select: { updatedAt: true },
   });
-  // `iat` has whole seconds.
-  return !!password && Math.floor(password.updatedAt.getTime() / 1000) > change.askedAt;
+  // `iat` has whole seconds; within the same one the order is unknown, so the link loses.
+  return !!password && Math.floor(password.updatedAt.getTime() / 1000) >= change.askedAt;
 }
 
 function payloadOf(token: string): { userId: string; askedAt: number } | null {

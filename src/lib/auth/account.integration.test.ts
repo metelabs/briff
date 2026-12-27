@@ -166,15 +166,17 @@ describe.skipIf(!url)("account emails through Better Auth", () => {
     // A password changed after the request cancels it; the same link would work before.
     const link = linkIn(changeMail);
     const credential = { userId: user.id, providerId: "credential" };
-    const { updatedAt } = await db.account.findFirstOrThrow({ where: credential });
-    await db.account.updateMany({
-      where: credential,
-      data: { updatedAt: new Date(Date.now() + 2000) },
-    });
+    const token = new URL(link).searchParams.get("token") ?? "";
+    const { iat } = JSON.parse(Buffer.from(token.split(".")[1], "base64url").toString()) as {
+      iat: number;
+    };
+    const passwordSetAt = (seconds: number) =>
+      db.account.updateMany({ where: credential, data: { updatedAt: new Date(seconds * 1000) } });
+    await passwordSetAt(iat);
     const cancelled = await getAuth().handler(new Request(link));
     expect(cancelled.headers.get("location")).toContain("error=CHANGE_CANCELLED");
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).email).toBe(email);
-    await db.account.updateMany({ where: credential, data: { updatedAt } });
+    await passwordSetAt(iat - 1);
     const done = await getAuth().handler(new Request(link));
     expect(done.headers.get("location")).toBe("/settings?verified=1");
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).email).toBe(
