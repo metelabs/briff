@@ -6,6 +6,34 @@ import type { LockedDependency } from "./types";
 /** Longest property value the resolver builds, in characters. */
 const MAX_EXPANDED = 10_000;
 
+/**
+ * Replaces `${key}` until nothing changes, at most `rounds` times. A property naming itself
+ * several times grows exponentially: past MAX_EXPANDED `onLimit` runs and the value is left as it
+ * was, so the caller can report the file as read in part.
+ */
+function expand(
+  value: string,
+  lookup: (key: string) => string | undefined,
+  onLimit: () => void,
+  rounds = 20
+): string {
+  for (let i = 0; i < rounds && value.includes("${"); i++) {
+    let length = value.length;
+    const next = value.replace(/\$\{([^}]+)\}/g, (match: string, key: string) => {
+      const replacement = lookup(key) ?? match;
+      length += replacement.length - match.length;
+      return length > MAX_EXPANDED ? match : replacement;
+    });
+    if (length > MAX_EXPANDED) {
+      onLimit();
+      break;
+    }
+    if (next === value) break;
+    value = next;
+  }
+  return value;
+}
+
 type Table = Record<string, unknown>;
 const table = (value: unknown): Table =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Table) : {};
@@ -68,6 +96,12 @@ export function parseMavenFiles(
       warn(`skip ${file}: invalid pom.xml`);
     }
   }
+  const limited = new Set<string>();
+  const tooLong = (file: string) => () => {
+    if (limited.has(file)) return;
+    limited.add(file);
+    warn(`skip ${file}: Maven property expands too far`);
+  };
   type Model = {
     properties: Record<string, string>;
     expressions: Record<string, string>;
@@ -93,20 +127,15 @@ export function parseMavenFiles(
     const parentMatches =
       candidate &&
       ["groupId", "artifactId", "version"].every((key) => {
-        let declared = text(parent[key]);
-        for (let i = 0; i < 20 && declared.includes("${"); i++) {
-          const next = declared.replace(
-            /\$\{([^}]+)\}/g,
-            (match: string, property: string) =>
-              text(table(project.properties)[property]) ||
-              (/^(?:revision|sha1|changelist)$/.test(property)
-                ? candidate.properties[property]
-                : undefined) ||
-              match
-          );
-          if (next === declared) break;
-          declared = next;
-        }
+        const declared = expand(
+          text(parent[key]),
+          (property) =>
+            text(table(project.properties)[property]) ||
+            (/^(?:revision|sha1|changelist)$/.test(property)
+              ? candidate.properties[property]
+              : undefined),
+          tooLong(file)
+        );
         return declared === candidate.properties[`project.${key}`];
       });
     const inherited = parentMatches
@@ -136,18 +165,8 @@ export function parseMavenFiles(
       properties[`parent.${key}`] = value;
     }
     const expressions = { ...properties };
-    const resolve = (value: string): string => {
-      for (let i = 0; i < 20 && value.length <= MAX_EXPANDED && value.includes("${"); i++) {
-        const next = value.replace(/\$\{([^}]+)\}/g, (match: string, key: string) => {
-          const property = properties[key];
-          return property === undefined || property.length > MAX_EXPANDED ? match : property;
-        });
-        // A property naming itself several times grows exponentially; no real value is this long.
-        if (next === value || next.length > MAX_EXPANDED) break;
-        value = next;
-      }
-      return value;
-    };
+    const resolve = (value: string): string =>
+      expand(value, (key) => properties[key], tooLong(file));
     for (const key of Object.keys(properties)) properties[key] = resolve(properties[key]);
     const managed = new Map(inherited.managed);
     for (const entry of list(table(table(project.dependencyManagement).dependencies).dependency)) {
@@ -172,8 +191,7 @@ export function parseMavenFiles(
   };
   for (const [file] of poms) {
     const { properties, managed, dependencies } = model(file);
-    const resolve = (v: unknown) =>
-      text(v).replace(/\$\{([^}]+)\}/g, (match: string, key: string) => properties[key] ?? match);
+    const resolve = (v: unknown) => expand(text(v), (key) => properties[key], tooLong(file), 1);
     for (const dep of dependencies.values()) {
       const name = `${resolve(dep.groupId)}:${resolve(dep.artifactId)}`;
       const key = `${name}:${resolve(dep.type) || "jar"}:${resolve(dep.classifier)}`;
