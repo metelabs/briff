@@ -568,10 +568,11 @@ export function FinalCta({ incidentHref }: { incidentHref: string }) {
     <section data-reveal className="pb-24">
       <div className="reveal-item bg-surface border-line rounded-card border px-6 py-12 text-center md:py-16">
         <h2 className="font-display mx-auto max-w-[20ch] text-[clamp(28px,3.6vw,42px)] leading-[1.05] font-semibold tracking-[-0.03em] text-balance">
-          Your first bulletin arrives next Monday.
+          See today where your repos stand.
         </h2>
         <p className="text-fg-muted mx-auto mt-3 max-w-[40ch] text-[16px]">
-          Connect a repo in a few minutes; its first security check starts right away.
+          Connect a repo in a few minutes. The first security check starts right away, and the first
+          bulletin follows it.
         </p>
         <div className="mt-8 flex justify-center">
           <CtaButtons incidentHref={incidentHref} />

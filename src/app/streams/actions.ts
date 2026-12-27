@@ -7,7 +7,7 @@ import { z } from "zod";
 import { requireOrgContext } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
-import { scheduleOrgSecurityScan } from "@/lib/scan/follow-up-jobs";
+import { scheduleScanFollowUps } from "@/lib/scan/follow-up-jobs";
 import {
   deleteStream,
   freeSlug,
@@ -83,7 +83,12 @@ export async function saveStreamReposAction(
   if (!(await setStreamRepos(db, ctx.orgId, id.data, repoIds.data)))
     return { ok: false, message: "Unknown stream." };
   // A repo that joins its first stream is checked now, not with the next scheduled run.
-  await scheduleOrgSecurityScan(getDb(), ctx.orgId, new Date());
+  await scheduleScanFollowUps(
+    getDb(),
+    ctx.orgId,
+    { scanId: "stream-repos", final: true },
+    new Date()
+  );
   revalidateStreams();
   const n = repoIds.data.length;
   return { ok: true, message: `Saved, ${n} ${n === 1 ? "repo" : "repos"}.`, repoIds: repoIds.data };

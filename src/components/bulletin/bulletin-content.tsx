@@ -24,6 +24,7 @@ import {
   advisoryCount,
   allItems,
   BULLETIN_ALERT_LIMIT,
+  backlogNote,
   editionNote,
   restCount,
   type BulletinView,
@@ -69,6 +70,7 @@ export function BulletinContent({
   const newAdvisories = advisoryCount(view.alerts);
   const folded = restCount(view);
   const note = editionNote(view);
+  const backlog = backlogNote(view);
   const groups = groupByRepo(view, t);
   const repoCards = new Set(groups.flatMap((g) => (g.repo ? [g.repo] : [])));
   const repoNames = (item: BulletinViewItem): RepoName[] =>
@@ -106,6 +108,9 @@ export function BulletinContent({
             </Headline_>
             {view.summary && (
               <p className="text-fg-muted max-w-[56ch] text-[16px]">{view.summary}</p>
+            )}
+            {backlog && (
+              <p className="text-fg mt-3 max-w-[56ch] text-[14.5px] font-medium">{backlog}</p>
             )}
             {note && <p className="text-fg-muted mt-3 max-w-[56ch] text-[12.5px]">{note}</p>}
             {notice && (

@@ -415,7 +415,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 
 ## Worker and jobs
 
-- Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`,
+- Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`, `first-bulletin`,
   `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
 - Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
@@ -605,6 +605,17 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   bar; readers that count `rest` skip bucket `minor` (it is already in `minorCount`). Bulletins
   stored before have only the count: the bar is then not expandable and shows the count sentence.
   The email keeps its count sentence.
+- first-bulletin (`src/pipeline/first-bulletin.ts`): an org's first edition, queued once ever by the first
+  scan-triggered collect-sources run that finds a stream with repos and no bulletin (not in the 4 hours before the
+  Monday run). It is `writeBulletins` for one org, without a Message Batch; Monday's edition starts at its `periodEnd`.
+  `claimNextJob` holds it back while the org's own security-scan is pending or running (it names that scan's backlog).
+  It triages the org's own items first (`triageItemsOf`, no Message Batch), as queue order does not make triage finish first; a collect run whose backfill
+  failed is retried instead of queueing it.
+- `backlogNote` (bulletin-model.ts) puts a serious first-scan backlog at the top of the page and the email: those advisories
+  are not in the week's counts, so "1 item needs your attention" alone would hide them.
+- Items are matched when they are new, so a scan-triggered collect run also matches the last 7 days of items to
+  the scanned org (`backfillMatches`, `src/lib/match/rematch.ts`): it adds matches and repos, never removes, and
+  leaves the repos of runtime matches to `reconcileRuntimeMatches`.
 - `Bulletin.preview` / `previewKey` are left from the removed admin "Preview synthesis": the
   week's bulletin has `previewKey = ""` (part of the unique key); readers still filter
   `preview: false` and `deliverBulletin` refuses a preview, until a migration drops old preview

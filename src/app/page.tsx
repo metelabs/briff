@@ -312,13 +312,17 @@ function FirstMonday({ data, now }: { data: HomeData; now: Date }) {
           <div className="text-fg-subtle [&_svg]:size-9">
             <CalendarClock strokeWidth={1.4} />
           </div>
-          <p className="type-h3 mt-3">{shortDateTime(data.nextBulletin)}</p>
+          <p className="type-h3 mt-3">
+            {data.firstEditionQueued ? "Being prepared now" : shortDateTime(data.nextBulletin)}
+          </p>
           <p className="text-fg-muted mt-1 text-[13.5px]">
-            {countdown(now, data.nextBulletin)}, for{" "}
-            {withRepos.length > 0
-              ? withRepos.map((s) => s.name).join(", ")
-              : "every stream with a repo"}
-            .
+            {data.firstEditionQueued
+              ? "Reload in a few minutes. Without news for your repos in the last week, it comes on Monday."
+              : `${countdown(now, data.nextBulletin)}, for ${
+                  withRepos.length > 0
+                    ? withRepos.map((s) => s.name).join(", ")
+                    : "every stream with a repo"
+                }.`}
           </p>
         </div>
         <ol className="grid gap-3 text-[13.5px]">
@@ -424,7 +428,7 @@ function StreamEmpty({ stream }: { stream: HomeStream }) {
           </Link>
         </>
       ) : streamSchedule(stream) === "scheduled" ? (
-        "No bulletin yet. The first one arrives Monday 04:00 UTC."
+        "No bulletin yet."
       ) : (
         "Security alerts only: this stream sends no Monday bulletin."
       )}

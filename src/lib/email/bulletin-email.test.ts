@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { NO_MODEL } from "@/pipeline/bulletin-model";
+import { backlogNote, NO_MODEL } from "@/pipeline/bulletin-model";
 import { CONDENSED_NOTE, type BulletinView, type BulletinViewItem } from "@/pipeline/bulletin-view";
 
 import { renderSecurityAlertEmail, renderUrgentEmail } from "./alert-email";
@@ -231,8 +231,9 @@ describe("bulletin backlog line", () => {
     installs: [],
   };
 
-  it("counts new advisories and adds one calm line for the first-scan backlog", () => {
-    const email = renderBulletinEmail({ ...view, backlogAlerts: [backlogLine] }, links);
+  it("counts new advisories and adds one calm line for a minor first-scan backlog", () => {
+    const minor = { ...backlogLine, severity: "LOW" };
+    const email = renderBulletinEmail({ ...view, backlogAlerts: [minor] }, links);
     expect(email.text).toContain(
       "3 new security advisories this week. 2 older advisories from the first scan are listed on the bulletin page."
     );
@@ -241,7 +242,36 @@ describe("bulletin backlog line", () => {
   it("says nothing about new advisories when there is only backlog", () => {
     const email = renderBulletinEmail({ ...view, alerts: [], backlogAlerts: [backlogLine] }, links);
     expect(email.text).not.toContain("new security advis");
-    expect(email.text).toContain("2 older advisories from the first scan");
+    expect(email.text).toContain("The first scan also found 2 older advisories in 1 package");
+  });
+
+  it("says so at the top, once, when the first scan found serious advisories", () => {
+    const { text, html } = renderBulletinEmail({ ...view, backlogAlerts: [backlogLine] }, links);
+    expect(text.indexOf("The first scan also found")).toBeLessThan(
+      text.indexOf(view.act[0].headline)
+    );
+    expect(html).toContain("the most serious in undici.");
+    expect(text).not.toContain("listed on the bulletin page");
+  });
+
+  it("names three serious packages and counts the rest, unrated ones included", () => {
+    const line = (packageName: string, severity: string | null) => ({
+      ...backlogLine,
+      packageName,
+      severity,
+    });
+    const note = backlogNote({
+      backlogAlerts: [
+        line("next", "CRITICAL"),
+        line("fastify", "HIGH"),
+        line("a", "UNKNOWN"),
+        line("b", null),
+        line("c", "MODERATE"),
+      ],
+    });
+    expect(note).toContain("10 older advisories in 5 packages");
+    expect(note).toContain("the most serious in next, fastify, a and 1 more.");
+    expect(backlogNote({ backlogAlerts: [line("c", "MODERATE")] })).toBeNull();
   });
 });
 

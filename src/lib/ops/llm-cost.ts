@@ -5,7 +5,7 @@ import { monthStart, previousMonthStart } from "@/lib/llm-budget";
 import { sumEstimates, type UsdEstimate } from "@/llm/pricing";
 
 /** The job types whose runs carry LLM tokens (profile refresh runs inside weekly-bulletin). */
-export const LLM_JOB_TYPES = ["triage-items", "weekly-bulletin"] as const;
+export const LLM_JOB_TYPES = ["triage-items", "weekly-bulletin", "first-bulletin"] as const;
 
 export interface LlmCost {
   thisMonth: UsdEstimate;

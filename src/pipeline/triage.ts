@@ -132,7 +132,16 @@ export function isUrgentBucket(bucket: Bucket): bucket is UrgentItem["bucket"] {
   return bucket === "security";
 }
 
-export async function triageItems({ db, log, heartbeat }: JobContext): Promise<JobResult> {
+export function triageItems(ctx: JobContext): Promise<JobResult> {
+  return triage(ctx);
+}
+
+/** Only the items matched to one org, without the Message Batch's wait (its first edition). */
+export function triageItemsOf(ctx: JobContext, orgId: string): Promise<JobResult> {
+  return triage(ctx, orgId);
+}
+
+async function triage({ db, log, heartbeat }: JobContext, orgId?: string): Promise<JobResult> {
   const env = getEnv();
   const counts = {
     candidates: 0,
@@ -153,7 +162,7 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
   const rows = await db.item.findMany({
     where: {
       triage: null,
-      matches: { some: {} },
+      matches: { some: orgId ? { orgId } : {} },
       OR: [{ publishedAt: { gte: since } }, { publishedAt: null, createdAt: { gte: since } }],
     },
     select: {
@@ -236,13 +245,14 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
   // Stored together with their mail below: a triaged item never comes back to this job.
   const urgent: UrgentTriage[] = [];
 
-  // Every request goes into one Message Batch (or one call each without batching).
+  // One Message Batch, or one call each without batching.
   const batches = triageBatches(candidates);
+  const useBatch = llm.batch && !orgId;
   counts.batches = batches.length;
   const { entries, batch: billedAsBatch } = await jsonMany(
     llm.client,
     batches.map((b) => triageRequest(env.BRIFF_MODEL_TRIAGE, b, now)),
-    { batch: llm.batch, onPoll: heartbeat }
+    { batch: useBatch, onPoll: heartbeat }
   );
 
   for (const [index, entry] of entries.entries()) {
@@ -260,7 +270,7 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
       model: entry.response.model,
     };
     meter.add("triage", result.model, entry.response.usage, {
-      batch: llm.batch ? billedAsBatch : undefined,
+      batch: useBatch ? billedAsBatch : undefined,
     });
 
     for (const decision of result.decisions) {

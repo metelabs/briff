@@ -145,7 +145,10 @@ export interface ClaimedJob {
   maxAttempts: number;
 }
 
-/** Claims the oldest due job. SKIP LOCKED lets several workers poll safely. */
+/**
+ * Claims the oldest due job. SKIP LOCKED lets several workers poll safely. An org's first bulletin
+ * waits until its own security scan is done, retries included: it names what that scan found.
+ */
 export async function claimNextJob(db: PrismaClient, workerId: string): Promise<ClaimedJob | null> {
   const rows = await db.$queryRaw<ClaimedJob[]>`
     UPDATE "job"
@@ -154,6 +157,12 @@ export async function claimNextJob(db: PrismaClient, workerId: string): Promise<
     WHERE "id" = (
       SELECT "id" FROM "job"
       WHERE "status" = 'pending' AND "runAfter" <= (now() AT TIME ZONE 'UTC')
+        AND NOT ("type" = 'first-bulletin' AND EXISTS (
+          SELECT 1 FROM "job" AS scan
+          WHERE scan."dedupeKey" IN (
+              'security-scan:org:' || ("job"."payload"->>'orgId'),
+              'security-scan:org:' || ("job"."payload"->>'orgId') || ':scan')
+            AND scan."status" IN ('pending', 'running')))
       ORDER BY "runAfter" ASC, "createdAt" ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1

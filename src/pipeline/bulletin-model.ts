@@ -131,6 +131,28 @@ export function editionNote(view: Pick<BulletinView, "model" | "condensed">): st
   return view.condensed ? CONDENSED_NOTE : null;
 }
 
+const NAMED_PACKAGES = 3;
+
+/**
+ * What a first scan's older advisories mean for this edition, for its page and email; null when none
+ * is critical, high or unrated. They are no news of the week, so "1 item needs your attention" does
+ * not count them, and on its own would read as if nothing else was wrong.
+ */
+export function backlogNote(view: Pick<BulletinView, "backlogAlerts">): string | null {
+  const serious = view.backlogAlerts.filter(
+    (a) => !/^(low|moderate|medium)$/i.test(a.severity ?? "")
+  );
+  if (serious.length === 0) return null;
+  const count = advisoryCount(view.backlogAlerts);
+  const packages = view.backlogAlerts.length;
+  const names = serious.slice(0, NAMED_PACKAGES).map((a) => a.packageName);
+  const more = serious.length - names.length;
+  const listed = more > 0 ? [...names, `${more} more`] : names;
+  const which =
+    listed.length === 1 ? listed[0] : `${listed.slice(0, -1).join(", ")} and ${listed.at(-1)}`;
+  return `The first scan also found ${count} older ${count === 1 ? "advisory" : "advisories"} in ${packages} ${packages === 1 ? "package" : "packages"}, the most serious in ${which}. They come on top of this week's items; Alerts shows what to do for each.`;
+}
+
 /** Shown on a condensed bulletin's page and in its email. */
 export const CONDENSED_NOTE =
   "Condensed edition: this organisation reached its monthly AI budget, so a smaller model wrote this bulletin. Same-day security alerts are not affected.";

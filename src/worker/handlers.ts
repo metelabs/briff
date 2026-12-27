@@ -9,6 +9,7 @@ import { githubScan } from "@/lib/github/scan";
 import { scanCheck } from "@/lib/scan/coverage";
 import type { JobType } from "@/lib/jobs/types";
 import { opsCheck } from "@/lib/ops/check";
+import { firstBulletin } from "@/pipeline/first-bulletin";
 import { triageItems } from "@/pipeline/triage";
 import { weeklyBulletin } from "@/pipeline/weekly";
 import { securityScan } from "@/security/scan";
@@ -24,6 +25,7 @@ export const handlers: Record<JobType, JobHandler> = {
   "collect-sources": collectSources,
   "triage-items": triageItems,
   "weekly-bulletin": weeklyBulletin,
+  "first-bulletin": firstBulletin,
   "refresh-packages": refreshPackages,
   "ops-check": opsCheck,
   "github-scan": githubScan,

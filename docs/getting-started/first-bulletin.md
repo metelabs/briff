@@ -5,6 +5,11 @@ and emails it to every member of the organisation. It covers what was published 
 stream's previous bulletin (the last 7 days for the first one): releases, deprecations,
 deadlines and security fixes that touch the packages and runtimes those repos run.
 
+You do not wait for Monday the first time: shortly after the first scan of a repo in a stream,
+Briff writes one for the last 7 days and emails it. When those days had nothing for your repos, the
+first one comes on Monday. The Monday edition starts where the previous one ended, so nothing is
+reported twice.
+
 All bulletins are listed on **Bulletins**; each one has its own page, which the email links to.
 The links in the email open the page without signing in and stay valid for 90 days.
 

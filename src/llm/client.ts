@@ -271,6 +271,7 @@ export async function jsonMany<T>(
   if (options.batch) return client.jsonBatch(requests, options);
   const entries: BatchEntry<T>[] = [];
   for (const req of requests) {
+    await options.onPoll?.();
     try {
       entries.push({ ok: true, response: await client.json(req) });
     } catch (err) {

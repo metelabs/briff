@@ -3,8 +3,14 @@ import { mapLimit } from "@/lib/concurrency";
 import { withOrg } from "@/lib/db/with-org";
 import { enqueueJob, JobLockLostError } from "@/lib/jobs/queue";
 import { matchItem, type MatchSource } from "@/lib/match/matcher";
-import { reconcileRuntimeMatches } from "@/lib/match/rematch";
+import {
+  backfillMatches,
+  matchRow,
+  matchSourceOf,
+  reconcileRuntimeMatches,
+} from "@/lib/match/rematch";
 import { loadOrgStacks } from "@/lib/match/stack";
+import { scheduleFirstBulletin } from "@/pipeline/first-bulletin";
 import { sendRuntimeUrgent } from "@/pipeline/runtime-urgent";
 import { ruleTriageRows, runtimeMetaFor } from "@/pipeline/runtime-urgent-plan";
 import type { JobContext, JobResult } from "@/worker/types";
@@ -99,6 +105,8 @@ export async function collectSources({
     rematchCreated: 0,
     rematchUpdated: 0,
     rematchErrors: 0,
+    backfillCreated: 0,
+    backfillUpdated: 0,
     ok: 0,
     notModified: 0,
     errors: 0,
@@ -198,13 +206,7 @@ export async function collectSources({
       const res = await db.itemTriage.createMany({ data: ruleRows, skipDuplicates: true });
       counts.ruleSecurity += res.count;
     }
-    const matchSource: MatchSource = {
-      kind: source.kind,
-      url: source.url,
-      serviceKey: source.service?.key ?? null,
-      traits: source.keywords,
-      runtime: source.runtime,
-    };
+    const matchSource = matchSourceOf(source);
     for (const item of created) {
       newItems.push({ id: item.id, title: item.title, rawText: item.rawText, source: matchSource });
     }
@@ -231,17 +233,7 @@ export async function collectSources({
       const rows = newItems.flatMap((item) => {
         const match = matchItem(item, item.source, stack);
         if (!match) return [];
-        return [
-          {
-            orgId: stack.orgId,
-            itemId: item.id,
-            packageId: match.packageId,
-            serviceId: match.serviceKey ? (serviceIds.get(match.serviceKey) ?? null) : null,
-            repoIds: match.repoIds,
-            reason: match.reason,
-            score: match.score,
-          },
-        ];
+        return [matchRow(stack.orgId, item.id, match, serviceIds)];
       });
       if (rows.length > 0) {
         const res = await withOrg(db, stack.orgId).itemMatch.createMany({
@@ -272,6 +264,20 @@ export async function collectSources({
     }
   }
 
+  let backfillError: unknown = null;
+  if (rematchOrgId) {
+    try {
+      const backfill = await backfillMatches(db, rematchOrgId, serviceIds, now, heartbeat);
+      counts.backfillCreated = backfill.created;
+      counts.backfillUpdated = backfill.updated;
+    } catch (err) {
+      if (err instanceof JobLockLostError) throw err;
+      backfillError = err;
+      counts.rematchErrors++;
+      log.error({ err, orgId: rematchOrgId }, "collect: matching the last week's items failed");
+    }
+  }
+
   // Matches of this run and earlier pending ones (failed sends, repos included since).
   let urgent: Record<string, number> = {};
   try {
@@ -287,6 +293,9 @@ export async function collectSources({
 
   // Triage follows every collect; it only picks up matched, untriaged items.
   await enqueueJob(db, "triage-items");
+  // The first edition is written once: this run is retried rather than let it miss the last week.
+  if (backfillError) throw backfillError;
+  if (rematchOrgId) await scheduleFirstBulletin(db, rematchOrgId, new Date());
 
   log.info({ ...counts, ...urgent }, "collect: done");
   return { counts: { ...counts, ...urgent } };
