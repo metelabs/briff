@@ -1,8 +1,30 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "shadcn/tailwind.css";
 
 /* Design system: docs/DESIGN.md ("Triage"). Raw tokens below, Tailwind names in @theme. */
+
+/* Base UI marks state with bare attributes (`data-checked`), Radix-style parts with `data-state`. */
+@custom-variant data-checked {
+  &:where([data-state="checked"]),
+  &:where([data-checked]:not([data-checked="false"])) {
+    @slot;
+  }
+}
+@custom-variant data-unchecked {
+  &:where([data-state="unchecked"]),
+  &:where([data-unchecked]:not([data-unchecked="false"])) {
+    @slot;
+  }
+}
+
+@utility no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
 
 /* `dark:` follows the resolved theme: an explicit choice on <html>, else the OS. */
 @custom-variant dark {
