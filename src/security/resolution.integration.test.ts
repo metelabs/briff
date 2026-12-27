@@ -150,6 +150,15 @@ describe.skipIf(!url)("alerts resolve on a newer scan", () => {
     expect(sent).toHaveLength(before);
   });
 
+  it("leaves a backlog alert nobody was mailed about in the first-scan summary", async () => {
+    await ingestScan(db, orgId, upload("4.17.21"));
+    await withOrg(db, orgId).alert.updateMany({ data: { kind: "backlog", deliveredAt: null } });
+    await ingestScan(db, orgId, upload("4.17.19"));
+    expect(
+      await withOrg(db, orgId).alert.findFirstOrThrow({ where: { advisory: { osvId } } })
+    ).toMatchObject({ kind: "backlog", resolvedAt: null, deliveredAt: null, reopenedAt: null });
+  });
+
   it("mails an advisory that comes back a week or more after its last mail, once", async () => {
     const mailed = () => sent.filter((m) => m.to === email);
     await ingestScan(db, orgId, upload("4.17.21"));

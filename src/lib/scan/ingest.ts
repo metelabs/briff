@@ -371,12 +371,13 @@ export async function writeRepoSnapshot(
       where: { id: { in: plan.reopen } },
       data: { resolvedAt: null, resolvedBy: null },
     });
-    // The repo had moved past it: that is news again, unless members heard about it days ago.
+    // The repo had moved past it: that is news again, unless members heard about it days ago. A
+    // backlog alert not mailed yet stays one, or the first-scan summary would leave it out.
     await tx.alert.updateMany({
       where: {
         id: { in: plan.reopen },
         OR: [
-          { deliveredAt: null },
+          { deliveredAt: null, kind: "new" },
           { deliveredAt: { lt: new Date(now.getTime() - RENOTIFY_AFTER_MS) } },
         ],
       },

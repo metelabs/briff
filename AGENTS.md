@@ -286,7 +286,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   only while the org has no repo in a stream and `OrgMember.onboardedAt` is null (set by Skip or
   Continue). Afterwards the same steps (`src/app/onboarding/connect.tsx`) open in the Connect repos
   sheet (top bar, Settings → Scan tokens, empty states). The Alerts dot means new-kind alerts
-  created after `OrgMember.alertsSeenAt`, which opening `/alerts` sets.
+  created or reopened (`reopenedAt`) after `OrgMember.alertsSeenAt`, which opening `/alerts` sets.
 - Backlog review (`src/pipeline/alert-review.ts`, actions in `src/app/alerts/actions.ts`): "Mark
   backlog as reviewed" (every unreviewed backlog alert of the org) and "Mark reviewed" per package
   (stream scope) set `Alert.reviewedAt` on `kind = backlog` rows only. Reviewed backlog is hidden
