@@ -324,6 +324,60 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     expect(hooks.alerts.map((a) => a.jobType)).toEqual(["paddle-webhook:processing"]);
   });
 
+  it("closes the books on a deleted org, but not while its subscription still runs", async () => {
+    const orgId = await org("gone");
+    const sub = {
+      id: `sub_${suffix}_gone`,
+      customerId: `ctm_${suffix}_gone`,
+      customData: checkoutCustomData(AUTH_SECRET, orgId),
+    };
+    await getDb().org.delete({ where: { id: orgId } });
+    const at = "2026-11-02T10:00:00Z";
+    const last = subEvent("subscription.canceled", { ...sub, status: "canceled" }, at);
+    const res = await deliver(last);
+    expect([res.status, await result(res)]).toEqual([200, "org deleted"]);
+    expect(await result(await deliver(last))).toBe("duplicate");
+    const paying = subEvent("subscription.updated", { ...sub, status: "active" }, at);
+    expect((await deliver(paying)).status).toBe(500);
+  });
+
+  it("tells the operator once about an approved refund or chargeback", async () => {
+    const adjustment = (id: string, over: object) =>
+      event(
+        "adjustment.updated",
+        {
+          id: `adj_${suffix}`,
+          action: "refund",
+          type: "full",
+          transaction_id: "txn_1",
+          subscription_id: "sub_1",
+          customer_id: "ctm_1",
+          reason: "other",
+          credit_applied_to_balance: false,
+          currency_code: "USD",
+          status: "approved",
+          items: [],
+          totals: { subtotal: "400", tax: "0", total: "400", fee: "0", earnings: "0" },
+          payout_totals: null,
+          created_at: "2026-11-02T10:00:00Z",
+          updated_at: "2026-11-02T10:00:00Z",
+          ...over,
+        },
+        { id: `evt_${suffix}_${id}`, occurredAt: "2026-11-02T10:00:00Z" }
+      );
+    await deliver(adjustment("adj1", { status: "pending_approval" }));
+    await deliver(adjustment("adj2", { action: "credit" }));
+    const refund = adjustment("adj3", {});
+    expect(await result(await deliver(refund))).toBe("recorded");
+    expect(await result(await deliver(refund))).toBe("duplicate");
+    await deliver(adjustment("adj4", { id: `adj_${suffix}_b`, action: "chargeback" }));
+    await Promise.all(hooks.after.map((fn) => fn()));
+    expect(hooks.alerts.map((a) => a.headline)).toEqual([
+      "Billing: full refund",
+      "Billing: full chargeback",
+    ]);
+  });
+
   it("stores and ignores unknown and informational events", async () => {
     const unknown = event(
       "briff.unknown",

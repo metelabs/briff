@@ -38,13 +38,17 @@ export async function lockOrgBilling(tx: Pick<OrgDb, "$queryRaw">, orgId: string
 /**
  * The org a Paddle subscription belongs to, before the org is known: the signed org id set at
  * checkout, else the org already holding the subscription, else the only org with its Paddle
- * customer. The one tenant read outside withOrg here (by Paddle's unique subscription id).
+ * customer. Null for the last word on a deleted org: its subscription ended, nobody holds it. A
+ * live one without an org still throws, as somebody is paying for nothing. The one tenant read outside withOrg here (by Paddle's unique subscription id).
  */
 export async function resolveSubscriptionOrg(
   db: PrismaClient,
-  snap: Pick<SubscriptionSnapshot, "paddleSubscriptionId" | "paddleCustomerId" | "customData">,
+  snap: Pick<
+    SubscriptionSnapshot,
+    "paddleSubscriptionId" | "paddleCustomerId" | "customData" | "status"
+  >,
   secret: string
-): Promise<string> {
+): Promise<string | null> {
   const held = await db.subscription.findUnique({
     where: { paddleSubscriptionId: snap.paddleSubscriptionId },
     select: { orgId: true },
@@ -58,6 +62,7 @@ export async function resolveSubscriptionOrg(
     take: 2,
   });
   if (byCustomer.length === 1) return byCustomer[0].id;
+  if (byCustomer.length === 0 && signed && snap.status === "canceled") return null;
   throw new BillingMappingError(
     byCustomer.length === 0
       ? `subscription ${snap.paddleSubscriptionId}: no org (no signed custom_data.orgId, unknown customer)`

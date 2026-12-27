@@ -29,7 +29,9 @@ import { applySubscription, queueNotices } from "./sync";
 // subscription, found through withOrg: no subscription or customer id ever comes from the
 // browser. A transaction id (invoice download) is checked against the org's subscriptions.
 
-export const NOT_OWNER = "Only an owner can manage billing.";
+export const VERIFY_FIRST =
+  "Verify your email address first: receipts and payment notices go there. Resend the link under Settings.";
+const NOT_OWNER = "Only an owner can manage billing.";
 const NO_SUBSCRIPTION = "This organisation has no active subscription.";
 const NOT_CONFIGURED = "Billing is not configured on this instance.";
 export const HISTORY_LIMIT = 12;
@@ -369,13 +371,16 @@ export async function checkoutSession(
   if ((await memberRole(db, actor.orgId, actor.userId)) !== "owner") {
     return { ok: false, message: NOT_OWNER };
   }
-  const [org, live] = await Promise.all([
+  const [org, live, user] = await Promise.all([
     db.org.findUniqueOrThrow({
       where: { id: actor.orgId },
       select: { plan: true, planSource: true, paddleCustomerId: true },
     }),
     liveSubscription(db, actor.orgId),
+    db.user.findUniqueOrThrow({ where: { id: actor.userId }, select: { emailVerified: true } }),
   ]);
+  // Receipts, failed payments and the portal all go to this address: a typo would lock them out.
+  if (!user.emailVerified) return { ok: false, message: VERIFY_FIRST };
   const offer = billingOffer({
     plan: org.plan,
     planSource: planSourceOf(org.planSource),

@@ -116,7 +116,7 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
   async function user(tag: string) {
     const id = `u-${tag}-${suffix}`;
     const email = `${tag}-${suffix}@example.com`;
-    await db.user.create({ data: { id, name: tag, email } });
+    await db.user.create({ data: { id, name: tag, email, emailVerified: true } });
     users.push(id);
     return { userId: id, email };
   }
@@ -420,6 +420,28 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
       ok: true,
       session: { customer: { id: "ctm_f" } },
     });
+  });
+
+  it("starts no checkout for an unverified email address", async () => {
+    const orgId = await createOrgForUser(db, { name: `Typo-${suffix}`, userId: owner.userId });
+    orgs.push(orgId);
+    const start = () =>
+      checkoutSession(
+        db,
+        "sandbox",
+        { orgId, ...owner },
+        { plan: "pro", interval: "month" },
+        "a".repeat(32)
+      );
+    const verified = (emailVerified: boolean) =>
+      db.user.update({ where: { id: owner.userId }, data: { emailVerified } });
+    await verified(false);
+    expect(await start()).toMatchObject({
+      ok: false,
+      message: expect.stringMatching(/^Verify your email/),
+    });
+    await verified(true);
+    expect(await start()).toMatchObject({ ok: true });
   });
 
   it("prorates a change of billing period now and words Paddle's refusal", async () => {

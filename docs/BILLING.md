@@ -152,6 +152,7 @@ with that Paddle customer.
 | `subscription.created`, `.updated`, `.activated`, `.canceled`, `.past_due`, `.paused`, `.resumed`, `.trialing` | Mirror the subscription, derive the plan, emails                                                          |
 | `transaction.completed`                                                                                        | Link the Paddle customer to the org (signed org id)                                                       |
 | `transaction.payment_failed`, `customer.updated`                                                               | Stored for debugging; the state arrives with the subscription events (the portal reads the customer live) |
+| `adjustment.created`, `.updated`                                                                               | An approved refund, chargeback or chargeback warning alerts the operator; the plan stays (see Refunds)    |
 | anything else                                                                                                  | Stored and ignored                                                                                        |
 
 Answers: 200 when processed (or a duplicate), 401 for a bad signature, 400 without a signature,
@@ -160,6 +161,24 @@ stored on the `BillingEvent`; Paddle retries: 3 times in sandbox, for 3 days liv
 failure or a processing error alerts the instance admin through the ops alert path
 (`OPS_ALERT_EMAIL` / `ALERT_WEBHOOK_URL`, docs/OPERATIONS.md), at most once per 24 h each. The
 secret is never logged.
+
+The last `subscription.canceled` of an org that was deleted in Briff is recorded as `org deleted`. A
+subscription that still runs without an org fails and alerts: somebody pays for nothing.
+
+A checkout starts only for an owner with a verified email address, because receipts, failed
+payment notices and the customer portal all depend on it.
+
+### Refunds and chargebacks
+
+Paddle leaves the subscription running when it returns money, so Briff changes no plan by itself.
+The operator gets one alert per adjustment (`OPS_ALERT_EMAIL` / `ALERT_WEBHOOK_URL`). Then, in the
+Paddle dashboard:
+
+1. Open **Transactions**, search for the transaction id from the alert, and open its subscription.
+2. If the customer should lose the plan, choose **Cancel subscription → Immediately**. Briff moves the
+   org to Free when `subscription.canceled` arrives.
+3. If the customer keeps the plan (a goodwill refund), do nothing.
+4. For a chargeback, also check **Transactions** for other payments of the same customer.
 
 Emails go to each owner's account address through one `billing-notify` job per owner, queued
 in the same transaction as the change that causes them: a failed send retries only that owner's
@@ -228,7 +247,7 @@ Paddle dashboard → **Developer tools → Notifications → New destination**:
 - Events: `subscription.created`, `subscription.updated`, `subscription.activated`,
   `subscription.canceled`, `subscription.past_due`, `subscription.paused`,
   `subscription.resumed`, `subscription.trialing`, `transaction.completed`,
-  `transaction.payment_failed`, `customer.updated`.
+  `transaction.payment_failed`, `customer.updated`, `adjustment.created`, `adjustment.updated`.
 - Save, copy the secret key (shown once) into `PADDLE_WEBHOOK_SECRET` on the web service and
   redeploy. Check: **Notifications → the destination → Logs** shows 200 for the next event.
 
