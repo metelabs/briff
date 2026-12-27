@@ -1,6 +1,6 @@
 import semver from "semver";
 
-import { severityLabel, severityRank } from "@/security/plan";
+import { isExploited, severityLabel, severityRank } from "@/security/plan";
 import { affectedInstalls, fixedVersionFor, isMalware, type OsvRange } from "@/sources/osv";
 
 import { declarationOf, mergeFixedLists, type AlertRow } from "./alert-rows";
@@ -23,6 +23,8 @@ export interface AlertGroupAdvisory {
   summary: string | null;
   /** The vulnerability's other OSV records (GO-*, PYSEC-*), merged into this one. */
   aliases: string[];
+  /** Known to be used in real attacks (CISA). */
+  exploited?: boolean;
 }
 
 export interface AlertFixLine {
@@ -44,12 +46,18 @@ export interface AlertPackageGroup {
   /** Advisory count per severity label, most severe first: [["CRITICAL", 1], ["HIGH", 3]]. */
   severities: [string, number][];
   advisories: AlertGroupAdvisory[];
+  /** How many of them are known to be exploited; absent when none is. */
+  exploited?: number;
   repos: string[];
   fixes: AlertFixLine[];
 }
 
 export interface AlertGroupRow extends AlertRow {
-  advisory: AlertRow["advisory"] & { summary?: string | null; aliases?: unknown };
+  advisory: AlertRow["advisory"] & {
+    summary?: string | null;
+    aliases?: unknown;
+    exploitedAt?: Date | null;
+  };
   /**
    * Installed versions the repo has as a direct dependency (attachInstalls). Absent: all of
    * `installedVersions` when `direct`, none otherwise.
@@ -222,6 +230,7 @@ export function alertGroupsOf(
       severity: r.advisory.severity,
       summary: r.advisory.summary ?? null,
       aliases: shownAliases(r.advisory.aliases),
+      ...(isExploited(r.advisory) && { exploited: true }),
       fallback: r.advisory.fixedVersion,
     });
     g.allRepos.add(r.repo.name);
@@ -283,8 +292,11 @@ export function alertGroupsOf(
       const { packageName } = g;
       const advisories = [...g.advisories.values()].sort(
         (a, b) =>
-          severityRank(b.severity) - severityRank(a.severity) || a.osvId.localeCompare(b.osvId)
+          Number(b.exploited ?? false) - Number(a.exploited ?? false) ||
+          severityRank(b.severity) - severityRank(a.severity) ||
+          a.osvId.localeCompare(b.osvId)
       );
+      const exploited = advisories.filter((a) => a.exploited).length;
       const severities = new Map<string, number>();
       for (const a of advisories) {
         const label = severityLabel(a.severity);
@@ -342,19 +354,22 @@ export function alertGroupsOf(
         packageName,
         ...(g.ecosystem && g.ecosystem !== "npm" ? { ecosystem: g.ecosystem } : {}),
         direct: direct.length > 0,
-        severities: [...severities.entries()],
-        advisories: advisories.map(({ osvId, severity, summary, aliases }) => ({
+        severities: [...severities.entries()].sort(([a], [b]) => severityRank(b) - severityRank(a)),
+        advisories: advisories.map(({ osvId, severity, summary, aliases, exploited: used }) => ({
           osvId,
           severity,
           summary,
           aliases,
+          ...(used && { exploited: true }),
         })),
+        ...(exploited > 0 && { exploited }),
         repos: [...g.allRepos].sort(),
         fixes,
       };
     })
     .sort(
       (a, b) =>
+        Number(b.exploited !== undefined) - Number(a.exploited !== undefined) ||
         severityRank(b.advisories[0].severity) - severityRank(a.advisories[0].severity) ||
         b.advisories.length - a.advisories.length ||
         a.packageName.localeCompare(b.packageName)

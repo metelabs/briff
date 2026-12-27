@@ -59,6 +59,27 @@ describe("alertGroupsOf", () => {
     expect(severityTotals(groups).get("HIGH")).toBe(1);
   });
 
+  it("puts a package with an exploited advisory first and counts it", () => {
+    const used = row("a", "axios", "GHSA-9", { severity: "LOW" });
+    const groups = alertGroupsOf(
+      [
+        row("a", "next", "GHSA-2", { severity: "CRITICAL" }),
+        row("a", "axios", "GHSA-1", { severity: "HIGH" }),
+        { ...used, advisory: { ...used.advisory, exploitedAt: new Date() } },
+      ],
+      wording
+    );
+    expect(groups.map((g) => [g.packageName, g.exploited])).toEqual([
+      ["axios", 1],
+      ["next", undefined],
+    ]);
+    expect(groups[0].severities.map(([label]) => label)).toEqual(["HIGH", "LOW"]);
+    expect(groups[0].advisories.map((a) => [a.osvId, a.exploited])).toEqual([
+      ["GHSA-9", true],
+      ["GHSA-1", undefined],
+    ]);
+  });
+
   it("gives one install per installed release line, never a higher major", () => {
     const affected = [
       { type: "SEMVER", events: [{ introduced: "14.0.0" }, { fixed: "14.2.35" }] },

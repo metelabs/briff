@@ -2,6 +2,7 @@ import type { Prisma } from "@/generated/prisma/client";
 import { mapLimit } from "@/lib/concurrency";
 import { withOrg } from "@/lib/db/with-org";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
+import { markExploitedAdvisories } from "./known-exploited";
 import { markAlertsDelivered } from "@/lib/delivery-targets/deliver";
 import { renderSecurityAlertEmail, type FirstScanSummary } from "@/lib/email/alert-email";
 import { smtpConfig } from "@/lib/email/mailer";
@@ -31,6 +32,7 @@ import {
   planQueries,
   planScanResolution,
   securityScanScope,
+  isExploited,
   splitPending,
   type AlertGroup,
   type StackDependency,
@@ -493,6 +495,8 @@ export async function securityScan({
   }
   if (merges.size > 0) await mergeDuplicates(db, allOrgs, merges, counts);
 
+  await markExploitedAdvisories(db);
+
   // A repo whose answer names an advisory the run could not store cannot be called safe.
   const uncertainRepoIds = new Set(
     queries.flatMap((query, i) =>
@@ -645,6 +649,7 @@ export async function securityScan({
                 severity: true,
                 affected: true,
                 fixedVersion: true,
+                exploitedAt: true,
                 package: { select: { name: true, ecosystem: true, actionTags: true } },
               },
             },
@@ -697,6 +702,7 @@ export async function securityScan({
             severity: adv.severity,
             affected: adv.affected as unknown as OsvRange[],
             fallbackFixed: adv.fixedVersion,
+            exploited: isExploited(adv),
             malware: isMalware([adv.osvId, ...(stringList(adv.aliases) ?? [])]),
             repos: [],
           };

@@ -14,7 +14,7 @@ import { loadOrgLimits } from "@/lib/org-limits";
 import { safeFetch, SsrfBlockedError } from "@/lib/rss/safe-fetch";
 import { sha256Hex } from "@/lib/crypto";
 import { loadBulletinView } from "@/pipeline/bulletin-view";
-import { severityLabel, severityRank } from "@/security/plan";
+import { isExploited, severityLabel, severityRank } from "@/security/plan";
 import type { JobContext, JobResult } from "@/worker/types";
 
 import {
@@ -211,6 +211,7 @@ export async function alertEvent(
           osvId: true,
           summary: true,
           severity: true,
+          exploitedAt: true,
           package: { select: { name: true } },
         },
       },
@@ -226,9 +227,10 @@ export async function alertEvent(
         detail: adv.summary || null,
         url: `https://osv.dev/vulnerability/${encodeURIComponent(adv.osvId)}`,
         severity: severityLabel(adv.severity),
+        ...(isExploited(adv) && { exploited: true }),
         repos: [],
       },
-      rank: severityRank(adv.severity),
+      rank: severityRank(adv.severity) + (isExploited(adv) ? 10 : 0),
     };
     if (!group.item.repos.includes(a.repo.name)) group.item.repos.push(a.repo.name);
     groups.set(adv.osvId, group);
@@ -238,13 +240,14 @@ export async function alertEvent(
     .map((g) => ({ ...g.item, repos: g.item.repos.sort() }));
   const repos = new Set(alerts.map((a) => a.repo.name)).size;
   const n = items.length;
+  const kinds = items.some((i) => i.exploited) ? "critical, high or exploited" : "critical or high";
   return {
     type: "alerts",
     org: await orgRef(db, orgId),
     stream,
     occurredAt,
     title: `Briff · ${n} new security ${n === 1 ? "advisory" : "advisories"}${stream ? ` · ${stream.name}` : ""}`,
-    summary: `${n === 1 ? "A critical or high advisory affects" : `${n} critical or high advisories affect`} ${repos} ${repos === 1 ? "repo" : "repos"}.`,
+    summary: `${n === 1 ? `A ${kinds} advisory affects` : `${n} ${kinds} advisories affect`} ${repos} ${repos === 1 ? "repo" : "repos"}.`,
     url: `${baseUrl()}/alerts`,
     items,
   };

@@ -120,6 +120,7 @@ export function AlertRow({
       </div>
       <div className="flex flex-col items-start gap-2 md:items-end">
         <div className="flex flex-wrap gap-1 md:justify-end">
+          {g.exploited && <Tag kind="critical">exploited in attacks</Tag>}
           {g.severities.map(([label, n]) => (
             <Tag key={label} kind={severityKind(label === "UNKNOWN" ? null : label)}>
               {`${n} ${label.toLowerCase()}`}

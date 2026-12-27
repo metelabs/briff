@@ -10,6 +10,8 @@ export interface DeliveryItem {
   detail: string | null;
   url: string | null;
   severity: string | null;
+  /** An advisory known to be used in real attacks (CISA). */
+  exploited?: boolean;
   repos: string[];
 }
 
@@ -103,7 +105,7 @@ function slackUrl(url: string): string | null {
 }
 
 function itemLine(item: DeliveryItem): string {
-  const sev = item.severity ? `${item.severity} · ` : "";
+  const sev = `${item.exploited ? "EXPLOITED IN ATTACKS · " : ""}${item.severity ? `${item.severity} · ` : ""}`;
   const title = slackEscape(clip(item.title, 150));
   const href = item.url ? slackUrl(item.url) : null;
   const linked = href ? `<${href}|${title}>` : title;

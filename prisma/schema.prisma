@@ -657,6 +657,8 @@ model Advisory {
   // the next security scan refetches those.
   packages        Json?
   publishedAt     DateTime?
+  // When CISA listed one of its CVEs as used in real attacks (src/security/known-exploited.ts).
+  exploitedAt     DateTime?
   // The newest `modified` of the merged OSV records.
   modifiedAt      DateTime?
   createdAt       DateTime  @default(now())
@@ -666,6 +668,14 @@ model Advisory {
   @@index([packageId])
   @@index([aliases], type: Gin)
   @@map("advisory")
+}
+
+// CISA's Known Exploited Vulnerabilities catalogue, refreshed by the scheduled security-scan.
+model KnownExploited {
+  cve     String   @id
+  addedAt DateTime
+
+  @@map("known_exploited")
 }
 
 // backlog: found by a repo's first security scan (or the first one after it was re-added);

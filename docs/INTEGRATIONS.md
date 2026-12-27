@@ -25,8 +25,8 @@ the audit log (Settings → Members → Activity).
 - **Bulletin**: once the week's bulletin of a stream is stored and emailed (Monday 04:00 UTC).
   Each integration gets each bulletin once; a bulletin that is regenerated later in the same
   week is emailed again but not posted again.
-- **Security alerts**: once a security scan has emailed a batch of new critical or high
-  advisories. Each integration gets each batch once. Moderate and low advisories wait for the
+- **Security alerts**: once a security scan has emailed a batch of new critical, high or
+  exploited advisories. Each integration gets each batch once. Other moderate and low advisories wait for the
   bulletin, as in the email; the first-scan backlog is not posted.
 
 A post that fails with a timeout (10 seconds), a network error, HTTP 408, 429 or 5xx is retried
@@ -98,7 +98,8 @@ Body:
 - `stream`: `null` for an alert batch posted to an all-streams webhook.
 - `items`: for a bulletin, its must-act items (with the action as `detail`), then good-to-know
   items, then the week's advisories by package; for alerts, one entry per advisory
-  (`severity`: `CRITICAL`, `HIGH`, `MODERATE`, `LOW` or `UNKNOWN`; `url`: its OSV page).
+  (`severity`: `CRITICAL`, `HIGH`, `MODERATE`, `LOW` or `UNKNOWN`; `exploited`: `true` when the
+  advisory is known to be used in real attacks, else absent; `url`: its OSV page).
 
 Answer with any 2xx within 10 seconds; do the work after answering. Use `X-Briff-Delivery` to
 drop a repeat.

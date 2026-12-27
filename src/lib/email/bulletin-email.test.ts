@@ -312,6 +312,34 @@ describe("alert emails", () => {
     expect(text.indexOf("* next · HIGH")).toBeLessThan(text.indexOf("The first scan of 1 repo"));
   });
 
+  it("puts an exploited advisory first and says so, a transitive one too", () => {
+    const group = (packageName: string, severity: string, direct: boolean, exploited: boolean) => ({
+      osvId: `GHSA-${packageName}`,
+      packageName,
+      summary: null,
+      severity,
+      exploited,
+      affected: [],
+      fallbackFixed: "2.0.0",
+      repos: [{ name: "garden", installedVersion: "1.0.0", direct }],
+    });
+    const { subject, html, text } = renderSecurityAlertEmail("en", [
+      group("critical-one", "CRITICAL", true, false),
+      group("used-one", "MODERATE", true, true),
+      group("deep-critical", "CRITICAL", false, false),
+      group("deep-used", "LOW", false, true),
+    ]);
+    expect(subject).toContain("security: used-one");
+    expect(text).toContain("* used-one · EXPLOITED IN ATTACKS · MODERATE");
+    expect(text).toContain("* critical-one · CRITICAL");
+    expect(text).toContain("* deep-used · EXPLOITED IN ATTACKS · LOW");
+    // Before every other one, though only other packages pull it in.
+    expect(text.indexOf("deep-used")).toBeLessThan(text.indexOf("critical-one"));
+    expect(text).toContain("garden (1.0.0, transitive)");
+    expect(text).toContain("To do: update the package that pulls it in (fixed in 2.0.0)");
+    expect(html.match(/EXPLOITED IN ATTACKS/g)).toHaveLength(2);
+  });
+
   it("says which repos an advisory came back to, in the short list too", () => {
     const groups = Array.from({ length: ALERT_DETAIL_LIMIT + 1 }, (_, i) => ({
       osvId: `GHSA-${i}`,

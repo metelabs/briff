@@ -210,6 +210,11 @@ describe("same-day email threshold", () => {
       pending("backlog", "CRITICAL", "b2", "briff"),
       pending("backlog", "CRITICAL", "b2", "mint-app"),
     ];
+    const exploited = pending("new", "MODERATE", "a4");
+    expect(
+      splitPending([{ ...exploited, advisory: { severity: "MODERATE", exploitedAt: new Date() } }])
+        .urgent
+    ).toHaveLength(1);
     const { urgent, backlog, held } = splitPending(live);
     expect(urgent.map((a) => a.advisoryId)).toEqual(["a1"]);
     expect(backlog).toHaveLength(3);
