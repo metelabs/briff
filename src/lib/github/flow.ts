@@ -4,7 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { getEnv } from "@/lib/env";
 import { enqueueJob } from "@/lib/jobs/queue";
 
-import { githubScanKey, type GithubScanPayload } from "./scan";
+import { githubScanKey, type GithubScanPayload } from "./scan-job";
 import type { GithubFlowStatus } from "./status";
 
 // Shared by the install/setup/callback routes: where they send the browser back to, and the

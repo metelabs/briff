@@ -59,6 +59,21 @@ jobs:
       - run: npx prisma migrate deploy
       - run: npm test
 
+  # The image a release would ship, started as a self-hoster would: `next build`, the migrations,
+  # a sign-up over HTTP and a scan upload. Unit tests see neither the bundler nor Next's request.
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: docker build -t briff-ci .
+      - run: scripts/smoke.sh
+        env:
+          BRIFF_IMAGE: briff-ci
+          BRIFF_VERSION: latest
+
   # The self-hosting compose file must keep parsing with the documented env file.
   compose:
     runs-on: ubuntu-latest
