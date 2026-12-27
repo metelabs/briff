@@ -9,6 +9,7 @@ import { SAMPLE_BULLETIN } from "@/components/landing/sample-bulletin";
 import { sampleAlerts, sampleStack } from "@/components/landing/sample-screens";
 import { scannedFileList } from "@/components/landing/scanned-files";
 import {
+  AudienceSection,
   CoverageStrip,
   FinalCta,
   Hero,
@@ -137,6 +138,7 @@ export default function LandingPage() {
         />
         <TrustSection files={scannedFileList()} />
         <HowSection />
+        <AudienceSection pricing={cloud} />
         <ShowcaseSection
           replays={replays.map((r) => ({ id: r.scenario.id, title: r.scenario.title }))}
         >

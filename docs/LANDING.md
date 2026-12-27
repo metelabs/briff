@@ -82,18 +82,22 @@ headline, a picture and at most two sentences per card.
      the GitHub App's permissions are Contents and Metadata, read-only (docs/GITHUB-APP.md).
      Links: `/privacy`, `/docs/trust/privacy` (docs/PRIVACY.md) and the repository.
 3. **How it works** (`#how`): three steps, each with a small SVG (`step-art.tsx`).
-4. **Show, don't tell** (`#sample`): tabs over real components fed with fixtures: the sample
+4. **Who it is for** (`#who`): one message, three cards (side projects, a team's repos, client
+   work). Streams are `BulletinStream`; a Slack target can be limited
+   to one (docs/INTEGRATIONS.md), on the Team plan of the hosted service. The email goes to every
+   member, so the copy does not promise one per team.
+5. **Show, don't tell** (`#sample`): tabs over real components fed with fixtures: the sample
    bulletin (`sample-bulletin.ts`, `BulletinContent`), the PHP2Shell fix email (`MailFrame`),
    Stack (`StackCards` with `computeDrift` output) and Alerts (`AlertRow` with
    `alertGroupsOf` output); the last two come from `sample-screens.ts`, the same three
    fictional repos as the bulletin. Extend the fixtures, not the renderers. Links to both
    replays below.
-5. **Coverage strip**: the scanner's `ECOSYSTEMS` (labels from `ecosystemLabel`), GitHub
+6. **Coverage strip**: the scanner's `ECOSYSTEMS` (labels from `ecosystemLabel`), GitHub
    Actions and Docker, as text marks (no third-party logos).
-6. **Built in the open** (`#open`): license, self-hosting guide and changelog links (pages of the docs site), and the
+7. **Built in the open** (`#open`): license, self-hosting guide and changelog links (pages of the docs site), and the
    self-hosting commands from docs/SELF-HOSTING.md. No testimonials or star counts.
-7. **Pricing teaser** (hosted only): the three priced plans from `PLANS`, link to `/pricing`.
-8. **Final call to action**, the same two buttons as the hero.
+8. **Pricing teaser** (hosted only): the three priced plans from `PLANS`, link to `/pricing`.
+9. **Final call to action**, the same two buttons as the hero.
 
 Motion (DESIGN.md §7): `RevealObserver` sets `data-shown` on `[data-reveal]` sections as they
 scroll in; children with `.reveal-item` rise, diagram strokes (`.draw`) draw and markers

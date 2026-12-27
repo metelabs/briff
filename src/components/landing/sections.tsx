@@ -4,12 +4,15 @@ import {
   ArrowRight,
   ArrowUpRight,
   Download,
+  Briefcase,
   FileX,
   GitBranch,
   Mail,
+  Moon,
   Server,
   ShieldCheck,
   SquareTerminal,
+  Users,
   VenetianMask,
 } from "lucide-react";
 import Image from "next/image";
@@ -365,6 +368,51 @@ export function HowSection() {
           </li>
         ))}
       </ol>
+    </section>
+  );
+}
+
+/** `pricing`: the hosted service, where Slack delivery belongs to the Team plan. */
+export function AudienceSection({ pricing }: { pricing: boolean }) {
+  const cards = [
+    {
+      icon: Moon,
+      title: "Side projects",
+      body: "The repo you have not opened since spring still runs something. Briff checks its versions against new advisories, so you do not have to remember it.",
+    },
+    {
+      icon: Users,
+      title: "A team's repos",
+      body: `Group repos into streams, each with its own Monday bulletin. ${pricing ? `The ${PLANS.team.name} plan posts` : "Post"} each one to the Slack channel of the people who own them.`,
+    },
+    {
+      icon: Briefcase,
+      title: "Client work",
+      body: "When an advisory lands, see which client sites run the affected version and the step for each one, without opening twenty repos.",
+    },
+  ];
+  return (
+    <section data-reveal className="pb-24 md:pb-32">
+      <SectionHead
+        id="who"
+        eyebrow="Who it is for"
+        title="Know what needs fixing across all your repos"
+      />
+      <ul className="grid gap-3 min-[768px]:grid-cols-3">
+        {cards.map((c, i) => (
+          <li
+            key={c.title}
+            className="reveal-item bg-surface border-line rounded-card border p-[18px]"
+            style={order(i + 1)}
+          >
+            <span className="bg-brand-soft text-brand grid size-10 place-items-center rounded-[12px]">
+              <c.icon className="size-5" strokeWidth={1.8} aria-hidden />
+            </span>
+            <h3 className="type-h2 mt-4">{c.title}</h3>
+            <p className="text-fg-muted mt-2 text-[14.5px] leading-[1.5]">{c.body}</p>
+          </li>
+        ))}
+      </ul>
     </section>
   );
 }
