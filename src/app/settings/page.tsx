@@ -39,6 +39,7 @@ import {
 import { BillingSummary } from "./_billing";
 import { NewTargetButton, TargetList } from "./_integrations";
 import { InviteForm, MemberList, OrgNameForm, PendingInvites } from "./_members";
+import { TwoFactorSettings } from "./_two-factor";
 
 export const metadata: Metadata = { title: "Settings · Briff" };
 
@@ -122,7 +123,8 @@ export default async function SettingsPage() {
         email: true,
         deliveryEmail: true,
         deliveryEmailVerifiedAt: true,
-        accounts: { where: { providerId: "credential" }, select: { id: true } },
+        accounts: { select: { providerId: true } },
+        twoFactorEnabled: true,
       },
     }),
     scoped.bulletinStream.findMany({
@@ -142,7 +144,7 @@ export default async function SettingsPage() {
       select: { bulletinEmail: true },
     }),
   ]);
-  const hasPassword = user.accounts.length > 0;
+  const hasPassword = user.accounts.some((a) => a.providerId === "credential");
   const integrationsOn = targetsAllowed(capacity);
   const team = teamFeaturePlan();
   const ownerCount = members.filter((m) => m.role === "owner").length;
@@ -575,7 +577,7 @@ export default async function SettingsPage() {
             id="account"
             index={10}
             title="Account"
-            sub="Sign-in email, password and theme. The theme switch is in the menu under your initials."
+            sub="Sign-in email, password, two-factor sign-in and theme. The theme switch is in the menu under your initials."
           >
             <div className="border-line flex flex-wrap items-center justify-between gap-3 border-b pb-4">
               <div className="min-w-0">
@@ -608,6 +610,15 @@ export default async function SettingsPage() {
                 </p>
               )}
             </div>
+            {hasPassword && (
+              <div className="border-line mt-4 border-t pt-4">
+                <h3 className="mb-3 text-[13px] font-medium">Two-factor sign-in</h3>
+                <TwoFactorSettings
+                  on={user.twoFactorEnabled}
+                  github={user.accounts.some((a) => a.providerId === "github")}
+                />
+              </div>
+            )}
           </Block>
         </div>
       </div>

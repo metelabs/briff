@@ -10,6 +10,8 @@ export function githubSignIn(
 
 /** The error code of a sign-up on a closed instance. */
 export const SIGNUP_CLOSED = "signup_closed";
+/** The error code of a GitHub account that would join one protected by a second factor. */
+export const TWO_FACTOR_ACCOUNT = "two_factor_account";
 /** The error code of one address opening too many accounts. */
 export const SIGNUP_LIMITED = "signup_limited";
 
@@ -19,6 +21,8 @@ const MESSAGES: Record<string, string> = {
   [SIGNUP_LIMITED]: "Too many sign-up attempts. Try again in one hour.",
   account_not_linked:
     "An account with this email address already exists. Sign in with your password, verify the address under Settings, then use GitHub.",
+  [TWO_FACTOR_ACCOUNT]:
+    "This account is protected by an authenticator app. Sign in with your password and a code.",
   email_not_found:
     "GitHub did not share an email address. Add a verified one to your GitHub account, or sign up with your email.",
   access_denied: "GitHub sign-in was cancelled.",

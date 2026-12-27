@@ -163,6 +163,7 @@ signing in gives Briff no access to any repo.
 | GitHub says the `redirect_uri` is not associated with this app | Step 1 is missing, or `BETTER_AUTH_URL` has another host                                                                                                        |
 | "GitHub did not share an email address"                        | Step 2 is missing                                                                                                                                               |
 | "An account with this email address already exists"            | That account never verified its address. Verify it, then GitHub joins it. This stops a stranger who signed up with your address first from sharing your account |
+| "This account is protected by an authenticator app"            | Two-factor sign-in is on, so no new GitHub account joins it. Turn it off, sign in with GitHub once, then turn it on again                                       |
 
 ### App description
 
