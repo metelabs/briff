@@ -6,7 +6,7 @@ import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { getEnv, isCloud } from "@/lib/env";
 import { JobLockLostError } from "@/lib/jobs/queue";
-import { sendOpsAlert } from "@/lib/ops/alerts";
+import { queueOpsAlert } from "@/lib/ops/alert-job";
 import { PRODUCT_LANGUAGE, strings, type Language } from "@/lib/i18n";
 import {
   billedUsage,
@@ -760,26 +760,16 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
   // The bulletins went out, so the job succeeds; only this tells the operator to look. A
   // self-hosted instance without a key chose to run like this.
   if (modelError && (llm.ok || isCloud())) {
-    try {
-      await sendOpsAlert(
-        db,
-        {
-          kind: "failed",
-          jobType: "weekly-bulletin:llm",
-          at: new Date(),
-          headline: `Bulletin: ${counts.withoutModel} written without AI`,
-          summary:
-            "The model could not be used, so these editions list the items with their own titles. They went out and are not written again this week unless their input changes.",
-          error: modelError.message,
-        },
-        log,
-        new Date(),
-        heartbeat
-      );
-    } catch (err) {
-      if (err instanceof JobLockLostError) throw err;
-      log.error({ err }, "bulletin: ops alert failed");
-    }
+    const { message } = modelError;
+    await db.$transaction((tx) =>
+      queueOpsAlert(tx, `weekly-bulletin:llm:${ctx.week}`, {
+        jobType: "weekly-bulletin:llm",
+        headline: `Bulletin: ${counts.withoutModel} written without AI`,
+        summary:
+          "The model could not be used, so these editions list the items with their own titles. They went out and are not written again this week unless their input changes.",
+        error: message.slice(0, 500),
+      })
+    );
   }
 
   // Owners hear about 80 % / 100 % of the budget once the week's spend is on record. Every

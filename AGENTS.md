@@ -406,7 +406,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 ## Worker and jobs
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`,
-  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
 - Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job

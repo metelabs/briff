@@ -11,7 +11,7 @@ import {
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { enqueueJobOnceIn } from "@/lib/jobs/queue";
+import { queueOpsAlert, type OpsNotice } from "@/lib/ops/alert-job";
 
 import type { PaddleEnv } from "./catalog";
 import { signedOrgId } from "./org-link";
@@ -22,7 +22,6 @@ import {
   queueNotices,
   resolveSubscriptionOrg,
   type BillingTx,
-  type OperatorNotice,
 } from "./sync";
 
 // POST /api/billing/paddle (docs/BILLING.md): the route verifies the signature, then hands the
@@ -52,7 +51,7 @@ const RECORDED_EVENTS: ReadonlySet<string> = new Set([
 const RETURNED_MONEY: ReadonlySet<string> = new Set(["refund", "chargeback", "chargeback_warning"]);
 
 /** The operator's alert for an approved refund or chargeback, else null. */
-function returnedMoney(event: EventEntity): OperatorNotice | null {
+function returnedMoney(event: EventEntity): OpsNotice | null {
   if (
     event.eventType !== EventName.AdjustmentCreated &&
     event.eventType !== EventName.AdjustmentUpdated
@@ -169,10 +168,7 @@ async function processEvent(
       if (!(await claim(tx, event.eventId))) return "duplicate";
       // A job in this transaction: the event is never processed again, so the alert must survive.
       // Once per adjustment: a later update of the same one is no news.
-      await enqueueJobOnceIn(tx, "billing-notify", {
-        dedupeKey: `billing-notify:${notice.jobType}`,
-        payload: { operator: { ...notice } },
-      });
+      await queueOpsAlert(tx, notice.jobType, notice);
       await markProcessed(tx, event.eventId);
       return "recorded";
     });

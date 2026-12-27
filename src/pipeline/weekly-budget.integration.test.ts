@@ -244,8 +244,8 @@ describe.skipIf(!url)("weekly bulletin under the monthly LLM budget", () => {
   it.each(["failing", "no key"] as const)(
     "still writes the bulletin when the model is %s, and tells the operator",
     async (state) => {
-      const alert = { jobType: "weekly-bulletin:llm" };
-      await db.opsAlert.deleteMany({ where: alert });
+      const alert = { dedupeKey: { startsWith: "ops-alert:weekly-bulletin:llm:" } };
+      await db.job.deleteMany({ where: alert });
       await withOrg(db, underOrg).bulletin.deleteMany({});
       llm.state = state;
       try {
@@ -266,8 +266,8 @@ describe.skipIf(!url)("weekly bulletin under the monthly LLM budget", () => {
       expect(view?.know.map((i) => [i.headline, i.line])).toEqual([
         [`acme-ui-under-${suffix} 3.0.0`, "Drops IE."],
       ]);
-      expect(await db.opsAlert.count({ where: alert })).toBe(1);
-      await db.opsAlert.deleteMany({ where: alert });
+      expect(await db.job.count({ where: alert })).toBe(1);
+      await db.job.deleteMany({ where: alert });
     }
   );
 });
