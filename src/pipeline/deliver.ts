@@ -44,6 +44,10 @@ export async function deliverBulletin(
   if (view.preview) throw new Error(`bulletin ${bulletinId} is a preview and is never emailed`);
 
   const recipients = (await orgRecipients(db, orgId)).filter((r) => r.bulletinEmail);
+  const { inputHash } = await withOrg(db, orgId).bulletin.findFirstOrThrow({
+    where: { id: bulletinId },
+    select: { inputHash: true },
+  });
   const smtp = smtpConfig();
   let errors: string[] = [];
   let retries: MemberMailRetry[] = [];
@@ -54,7 +58,7 @@ export async function deliverBulletin(
     const mail = await mailMembers({
       orgId,
       kind: "bulletin",
-      bulletinId,
+      bulletin: { id: bulletinId, inputHash },
       recipients,
       render: (recipient) => {
         const unsubscribe = unsubscribeUrls(env, { userId: recipient.userId, orgId });

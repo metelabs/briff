@@ -36,10 +36,13 @@ describe.skipIf(!url)("member-mail job against Postgres", () => {
     db.job.findMany({
       where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
     });
-  async function queued(kind: "bulletin" | "security", bulletinId?: string) {
+  async function queued(
+    kind: "bulletin" | "security",
+    bulletin?: { id: string; inputHash: string }
+  ) {
     await queueMemberMail(
       db,
-      [{ orgId, userId, kind, mail: { ...mail, headers }, bulletinId }],
+      [{ orgId, userId, kind, mail: { ...mail, headers }, bulletin }],
       retryTime()
     );
     const [job] = await jobs();
@@ -129,7 +132,7 @@ describe.skipIf(!url)("member-mail job against Postgres", () => {
       });
 
     relay.answer = { status: "failed", error: "421 try later" };
-    const failing = await queued("bulletin", id);
+    const failing = await queued("bulletin", { id, inputHash: "h" });
     await db.job.update({ where: { id: failing.job.id }, data: { status: "running" } });
     await expect(failing.attempt(1)).rejects.toThrow();
     expect(await stored()).toEqual({ emailStatus: "sent", emailSentAt: null });
@@ -139,7 +142,13 @@ describe.skipIf(!url)("member-mail job against Postgres", () => {
     await scoped.bulletin.updateMany({ where: { id }, data: { emailStatus: "sent" } });
     await db.job.deleteMany({ where: { id: failing.job.id } });
     relay.answer = { status: "sent", messageId: "m" };
-    await (await queued("bulletin", id)).attempt(1);
+    await (await queued("bulletin", { id, inputHash: "h" })).attempt(1);
     expect((await stored()).emailSentAt).not.toBeNull();
+
+    relay.sent.length = 0;
+    await db.job.deleteMany({ where: { id: { in: (await jobs()).map((j) => j.id) } } });
+    const old = await queued("bulletin", { id, inputHash: "previous edition" });
+    expect((await old.attempt(1)).counts).toEqual({ superseded: 1 });
+    expect(relay.sent).toEqual([]);
   });
 });

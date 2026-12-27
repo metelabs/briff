@@ -22,8 +22,8 @@ const payloadSchema = z.object({
   orgId: z.string(),
   userId: z.string(),
   kind: z.enum(["bulletin", "security"]),
-  /** Set for a bulletin: its stored email status follows the outcome. */
-  bulletinId: z.string().optional(),
+  /** The bulletin edition in the mail: its stored email status follows the outcome. */
+  bulletin: z.object({ id: z.string(), inputHash: z.string() }).optional(),
   mail: z.object({
     subject: z.string(),
     html: z.string(),
@@ -47,7 +47,7 @@ export interface MemberMailOutcome {
 export interface MemberMailArgs {
   orgId: string;
   kind: MemberMailKind;
-  bulletinId?: string;
+  bulletin?: MemberMailRetry["bulletin"];
   recipients: readonly Recipient[];
   render: (recipient: Recipient) => Omit<MailMessage, "to">;
   smtp: SmtpConfig;
@@ -65,7 +65,7 @@ export async function mailMembers(args: MemberMailArgs): Promise<MemberMailOutco
       orgId: args.orgId,
       userId: recipient.userId,
       kind: args.kind,
-      bulletinId: args.bulletinId,
+      bulletin: args.bulletin,
       mail,
     };
     if (args.sendUntil !== undefined && Date.now() > args.sendUntil) {
@@ -122,16 +122,16 @@ export async function queueMemberMail(
 async function settle(
   db: PrismaClient,
   jobId: string,
-  { orgId, userId, kind, bulletinId }: MemberMailRetry,
+  { orgId, userId, kind, bulletin }: MemberMailRetry,
   outcome: "sent" | "failed" | "skipped"
 ) {
   await withOrg(db, orgId).$transaction(async (tx) => {
     // Two last jobs ending together must not each count the other as still open.
-    if (bulletinId)
-      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`member-mail:${bulletinId}`}))`;
+    if (bulletin)
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`member-mail:${bulletin.id}`}))`;
     await tx.job.updateMany({ where: { id: jobId }, data: { payload: { orgId, userId, kind } } });
-    if (!bulletinId) return;
-    const undelivered = { id: bulletinId, emailStatus: "sent" as const, emailSentAt: null };
+    if (!bulletin) return;
+    const undelivered = { ...bulletin, emailStatus: "sent" as const, emailSentAt: null };
     if (outcome === "sent") {
       await tx.bulletin.updateMany({ where: undelivered, data: { emailSentAt: new Date() } });
       return;
@@ -140,7 +140,7 @@ async function settle(
       where: {
         type: "member-mail",
         status: { in: ["pending", "running"] },
-        payload: { path: ["bulletinId"], equals: bulletinId },
+        payload: { path: ["bulletin", "id"], equals: bulletin.id },
       },
     });
     if (others === 0)
@@ -160,6 +160,14 @@ export async function memberMail(ctx: JobContext): Promise<JobResult> {
   if (!recipient || (retry.kind === "bulletin" && !recipient.bulletinEmail)) {
     await settle(db, jobId, retry, "skipped");
     return { counts: { skipped: 1 } };
+  }
+  // Rewritten since: the new edition was delivered on its own.
+  if (
+    retry.bulletin &&
+    (await withOrg(db, retry.orgId).bulletin.count({ where: retry.bulletin })) === 0
+  ) {
+    await settle(db, jobId, retry, "skipped");
+    return { counts: { superseded: 1 } };
   }
   await ctx.heartbeat();
   const result = await sendMail({ to: recipient.to, ...retry.mail });

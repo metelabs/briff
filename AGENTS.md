@@ -406,7 +406,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 - Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
-  (12 attempts, about 6 h; `bulletinId` updates that bulletin's email status) that resolves the address again, skips a member who left or unsubscribed,
+  (12 attempts, about 6 h; `bulletin` names the edition: its email status follows, and a rewritten one is not sent) that resolves the address again, skips a member who left or unsubscribed,
   drops the mail from its payload when done and alerts the operator when it gives up. An address its
   own server refuses (`addressRefused`) is not retried. Triage's urgent mail is queued only,
   in the transaction that stores the triage rows (`storeUrgent`): a triaged item never comes back. When no member of any org could be reached,
