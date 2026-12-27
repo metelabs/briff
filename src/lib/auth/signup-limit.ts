@@ -46,6 +46,11 @@ export function authAttemptAllowed(
   return take(`${path} ${ip?.trim() || "unknown"}`, AUTH_LIMITS[path], now);
 }
 
+/** Confirmation emails a user may have sent to delivery addresses per hour. */
+export function deliveryConfirmationAllowed(userId: string, now = Date.now()): boolean {
+  return take(`delivery ${userId}`, 5, now);
+}
+
 /** The narrower window of one IP guessing one account's password. */
 export function accountSignInAllowed(
   email: string,

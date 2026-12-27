@@ -14,6 +14,13 @@ PHP, Python and the others) every hour.
   runs gets its own email within the hour, with what each repo runs and what to move to. When the fix is published after an advance notice, or a
   newly scanned repo turns out to be affected, a short follow-up says so.
 
+## Where the emails go
+
+To every member's account email, or to the delivery address set in Settings → Delivery. A new
+delivery address gets a link first and is used once that link was confirmed. The weekly bulletin
+can be turned off there or with the unsubscribe link at its end; security emails are not
+affected by it.
+
 ## The first scan
 
 Advisories a repo already had when it was first scanned are not news, so they are not emailed

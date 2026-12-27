@@ -185,6 +185,7 @@ export function emailShell(args: {
   title: string;
   body: string;
   footer: string;
+  footerLink?: { label: string; url: string };
   /** Web app origin; the header logo image is served from <origin>/brand/. */
   assetBaseUrl?: string;
 }): string {
@@ -207,7 +208,7 @@ export function emailShell(args: {
 <tr><td class="b-card b-text m-frame" bgcolor="${C.bg}" style="background:${C.bg};border:1px solid ${C.border};border-radius:16px;padding:24px 22px;color:${C.text};">
 ${args.body}
 </td></tr>
-<tr><td class="b-page b-muted" bgcolor="${C.page}" style="padding:16px 6px 0;font-size:12px;line-height:1.5;background:${C.page};color:${C.muted};">${esc(args.footer)}</td></tr>
+<tr><td class="b-page b-muted" bgcolor="${C.page}" style="padding:16px 6px 0;font-size:12px;line-height:1.5;background:${C.page};color:${C.muted};">${esc(args.footer)}${args.footerLink ? ` <a class="b-muted" href="${esc(safeUrl(args.footerLink.url))}" style="color:${C.muted};text-decoration:underline;">${esc(args.footerLink.label)}</a>` : ""}</td></tr>
 </table>
 </td></tr>
 </table>

@@ -28,6 +28,7 @@ import {
   ChangeEmailForm,
   ChangePasswordForm,
   DeleteOrgButton,
+  BulletinEmailToggle,
   DeliveryForm,
   NewScanTokenButton,
   ProfileTextForm,
@@ -97,29 +98,45 @@ export default async function SettingsPage() {
   const db = getDb();
   const scoped = withOrg(db, ctx.orgId);
   const owner = ctx.role === "owner";
-  const [profile, user, streams, tokens, org, github, capacity, members, invites, events, targets] =
-    await Promise.all([
-      scoped.interestProfile.findFirst({
-        select: { text: true, weights: true, refreshedAt: true },
-      }),
-      // The user row is the signed-in user's own (not tenant data).
-      db.user.findUniqueOrThrow({
-        where: { id: ctx.userId },
-        select: { email: true, deliveryEmail: true },
-      }),
-      scoped.bulletinStream.findMany({
-        orderBy: { createdAt: "asc" },
-        select: { id: true, name: true, _count: { select: { repos: true } } },
-      }),
-      listScanTokens(db, ctx.orgId),
-      db.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } }),
-      loadGithubAppState(ctx.orgId),
-      loadOrgCapacity(db, ctx.orgId),
-      loadMembers(db, ctx.orgId),
-      owner ? loadOpenInvites(db, ctx.orgId) : Promise.resolve([]),
-      owner ? loadOrgEvents(db, ctx.orgId) : Promise.resolve([]),
-      listDeliveryTargets(db, ctx.orgId),
-    ]);
+  const [
+    profile,
+    user,
+    streams,
+    tokens,
+    org,
+    github,
+    capacity,
+    members,
+    invites,
+    events,
+    targets,
+    membership,
+  ] = await Promise.all([
+    scoped.interestProfile.findFirst({
+      select: { text: true, weights: true, refreshedAt: true },
+    }),
+    // The user row is the signed-in user's own (not tenant data).
+    db.user.findUniqueOrThrow({
+      where: { id: ctx.userId },
+      select: { email: true, deliveryEmail: true, deliveryEmailVerifiedAt: true },
+    }),
+    scoped.bulletinStream.findMany({
+      orderBy: { createdAt: "asc" },
+      select: { id: true, name: true, _count: { select: { repos: true } } },
+    }),
+    listScanTokens(db, ctx.orgId),
+    db.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } }),
+    loadGithubAppState(ctx.orgId),
+    loadOrgCapacity(db, ctx.orgId),
+    loadMembers(db, ctx.orgId),
+    owner ? loadOpenInvites(db, ctx.orgId) : Promise.resolve([]),
+    owner ? loadOrgEvents(db, ctx.orgId) : Promise.resolve([]),
+    listDeliveryTargets(db, ctx.orgId),
+    scoped.orgMember.findFirst({
+      where: { userId: ctx.userId },
+      select: { bulletinEmail: true },
+    }),
+  ]);
   const integrationsOn = targetsAllowed(capacity);
   const team = teamFeaturePlan();
   const ownerCount = members.filter((m) => m.role === "owner").length;
@@ -217,12 +234,17 @@ export default async function SettingsPage() {
               </>
             }
           >
-            <DeliveryForm deliveryEmail={user.deliveryEmail} accountEmail={user.email} />
+            <DeliveryForm
+              deliveryEmail={user.deliveryEmail}
+              confirmed={user.deliveryEmailVerifiedAt !== null}
+              accountEmail={user.email}
+            />
             <div className="border-line mt-5 border-t pt-4">
               <p className="mb-1 text-[13px] font-medium">Bulletins you receive</p>
               <p className="text-fg-muted mb-2 text-[12.5px]">
                 Every member gets every stream that has repos.
               </p>
+              <BulletinEmailToggle on={membership?.bulletinEmail ?? true} />
               {streams.length === 0 ? (
                 <p className="text-fg-muted text-[13.5px]">No streams yet.</p>
               ) : (

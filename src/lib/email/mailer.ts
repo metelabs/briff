@@ -33,6 +33,7 @@ export interface MailMessage {
   subject: string;
   html: string;
   text: string;
+  headers?: Record<string, string>;
 }
 
 export type MailResult =
@@ -61,6 +62,7 @@ export async function sendMail(
       subject: message.subject,
       html: message.html,
       text: message.text,
+      headers: message.headers,
     });
     return { status: "sent", messageId: String(info.messageId) };
   } catch (err) {

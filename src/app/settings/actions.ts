@@ -13,6 +13,7 @@ import { endSubscriptions } from "@/lib/billing/manage";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { log } from "@/lib/log";
+import { saveDeliveryEmail } from "@/lib/delivery-email";
 import { deleteOrg } from "@/lib/org-data";
 import { createScanToken, revokeScanToken } from "@/lib/scan/token-store";
 import { SCAN_TOKEN_NAME_MAX } from "@/lib/scan/tokens";
@@ -53,13 +54,28 @@ export async function saveDeliveryAction(_prev: FormState, form: FormData): Prom
   });
   if (!parsed.success)
     return { ok: false, message: "Enter a valid email address or leave it empty." };
-  // The user row is the signed-in user's own (not tenant data).
-  await getDb().user.update({
-    where: { id: ctx.userId },
-    data: { deliveryEmail: parsed.data.deliveryEmail === "" ? null : parsed.data.deliveryEmail },
+  const deliveryEmail = parsed.data.deliveryEmail;
+  const saved = await saveDeliveryEmail(getDb(), ctx.userId, deliveryEmail);
+  revalidatePath("/settings");
+  const message = {
+    account: "Bulletins and alerts go to your account email.",
+    unchanged: "Delivery settings saved.",
+    sent: `Open the link we sent to ${deliveryEmail}. Until then your mail goes to the account email.`,
+    failed: "Saved, but the confirmation email could not be sent. Save again to retry.",
+    limited: "Too many confirmation emails. Try again in an hour.",
+  }[saved];
+  return { ok: saved !== "failed" && saved !== "limited", message, saved: deliveryEmail };
+}
+
+/** The member's weekly bulletin by email; security alerts are not affected. */
+export async function setBulletinEmailAction(on: boolean): Promise<{ ok: boolean }> {
+  const ctx = await requireOrgContext();
+  const res = await withOrg(getDb(), ctx.orgId).orgMember.updateMany({
+    where: { userId: ctx.userId },
+    data: { bulletinEmail: on === true },
   });
   revalidatePath("/settings");
-  return { ok: true, message: "Delivery settings saved.", saved: parsed.data.deliveryEmail };
+  return { ok: res.count === 1 };
 }
 
 export interface ScanTokenFormState extends FormState {

@@ -31,10 +31,14 @@ import {
 // Feedback buttons live on the web page only. Table layout and inline CSS for
 // Gmail. Labels are upper-cased in code (caps), never with CSS text-transform.
 
+const UNSUBSCRIBE_LABEL = "Unsubscribe from the weekly bulletin";
+
 export interface EmailLinks {
   baseUrl: string;
   /** Signed token for this recipient (see lib/feedback-token.ts); opens the page without login. */
   token: string;
+  /** Footer link that turns this recipient's weekly bulletin off. */
+  unsubscribeUrl?: string;
 }
 
 export interface RenderedEmail {
@@ -186,6 +190,9 @@ ${view.know.map((item) => knowRow(item, t, view.language, detailsUrl(item))).joi
     language: view.language,
     title: view.subject,
     footer: t.footer,
+    footerLink: links.unsubscribeUrl
+      ? { label: UNSUBSCRIBE_LABEL, url: links.unsubscribeUrl }
+      : undefined,
     assetBaseUrl: links.baseUrl,
     body: `<div class="b-muted" style="font-size:13px;color:${C.muted};margin:0 0 8px;">${esc(kickerLine(view, t))}</div>
 ${view.summary ? `<p class="b-text" style="font-size:17px;line-height:1.5;margin:0;font-weight:500;color:${C.text};">${esc(view.summary)}</p>` : ""}${view.condensed ? `\n<p class="b-muted" style="font-size:13px;line-height:1.5;margin:10px 0 0;color:${C.muted};">${esc(CONDENSED_NOTE)}</p>` : ""}
@@ -225,6 +232,7 @@ ${restHtml}`,
   }
   if (footerLines.length > 0) textParts.push(footerLines.join(" "));
   textParts.push(`${rest > 0 ? t.rest_link : t.open}: ${pageUrl}`, "", "--", t.footer);
+  if (links.unsubscribeUrl) textParts.push(`${UNSUBSCRIBE_LABEL}: ${links.unsubscribeUrl}`);
 
   return { subject: view.subject, html, text: textParts.join("\n") };
 }

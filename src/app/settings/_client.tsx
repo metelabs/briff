@@ -4,6 +4,7 @@ import { useActionState, useEffect, useRef, useState, useTransition } from "reac
 
 import { signOutAction } from "@/app/login/actions";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog, DialogClose, FormDialog } from "@/components/ui/dialog";
 import { Input, Textarea } from "@/components/ui/input";
 import { FieldHelp, FormStatus, Label } from "@/components/ui/label";
@@ -29,6 +30,7 @@ import {
   revokeScanTokenAction,
   saveDeliveryAction,
   saveProfileTextAction,
+  setBulletinEmailAction,
   type ScanTokenFormState,
 } from "./actions";
 
@@ -62,9 +64,11 @@ export function ProfileTextForm({ text }: { text: string }) {
 
 export function DeliveryForm({
   deliveryEmail,
+  confirmed,
   accountEmail,
 }: {
   deliveryEmail: string | null;
+  confirmed: boolean;
   accountEmail: string;
 }) {
   const [state, action, pending] = useActionState(saveDeliveryAction, INITIAL);
@@ -90,7 +94,11 @@ export function DeliveryForm({
           defaultValue={state.saved ?? deliveryEmail ?? ""}
           placeholder={accountEmail}
         />
-        <FieldHelp>Empty means the account email.</FieldHelp>
+        <FieldHelp>
+          {deliveryEmail && !confirmed
+            ? "Not confirmed yet: open the link we sent there. Save again for a new link."
+            : "Empty means the account email. A new address gets a link to confirm it."}
+        </FieldHelp>
       </div>
       <div className="min-[560px]:col-span-2">
         <Button type="submit" variant="secondary" disabled={pending}>
@@ -98,6 +106,32 @@ export function DeliveryForm({
         </Button>
       </div>
     </form>
+  );
+}
+
+export function BulletinEmailToggle({ on }: { on: boolean }) {
+  const [checked, setChecked] = useState(on);
+  const [pending, start] = useTransition();
+  const toast = useToast();
+  return (
+    <label className="mb-2 flex items-center gap-2.5 text-[13.5px]">
+      <Checkbox
+        checked={checked}
+        disabled={pending}
+        onCheckedChange={(next) => {
+          setChecked(next);
+          start(async () => {
+            const { ok } = await setBulletinEmailAction(next);
+            if (!ok) setChecked(!next);
+            toast(
+              ok ? (next ? "Bulletin email on." : "Bulletin email off.") : "Not saved.",
+              ok ? "ok" : "error"
+            );
+          });
+        }}
+      />
+      Email me the weekly bulletin
+    </label>
   );
 }
 

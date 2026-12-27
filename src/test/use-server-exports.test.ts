@@ -76,7 +76,8 @@ describe('"use server" modules', () => {
 
   it("each action authenticates before anything else, or is listed as public", () => {
     // Public on purpose: sign-in/up/out, password reset (its token, rate limited per IP), the
-    // theme cookie, feedback (bulletin token or session), signing out from an invite page.
+    // theme cookie, feedback (bulletin token or session), signing out from an invite page, links
+    // in emails (their own signed token).
     const PUBLIC = new Set([
       "signInAction",
       "signUpAction",
@@ -86,6 +87,8 @@ describe('"use server" modules', () => {
       "signOutForInviteAction",
       "setThemeAction",
       "giveFeedbackAction",
+      "confirmDeliveryAction",
+      "unsubscribeAction",
     ]);
     // getSessionUser: a signed-in account that may not belong to the org yet (joining an invite).
     const AUTH =

@@ -51,6 +51,7 @@ export function orgExportSections(
             createdAt: true,
             onboardedAt: true,
             alertsSeenAt: true,
+            bulletinEmail: true,
             user: {
               select: {
                 id: true,
@@ -58,6 +59,7 @@ export function orgExportSections(
                 email: true,
                 language: true,
                 deliveryEmail: true,
+                deliveryEmailVerifiedAt: true,
                 createdAt: true,
               },
             },

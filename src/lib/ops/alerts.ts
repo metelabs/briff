@@ -2,6 +2,7 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { findInstanceAdmin } from "@/lib/admin";
+import { deliveryAddress } from "@/lib/email/delivery-rule";
 import { sendMail } from "@/lib/email/mailer";
 import {
   errorExcerpt,
@@ -97,7 +98,7 @@ export async function opsAlertRecipients(db: PrismaClient): Promise<string[]> {
   const configured = getEnv().OPS_ALERT_EMAIL;
   if (configured.length > 0) return configured;
   const admin = await findInstanceAdmin(db);
-  return admin ? [admin.deliveryEmail ?? admin.email] : [];
+  return admin ? [deliveryAddress(admin)] : [];
 }
 
 export interface WebhookPayload {

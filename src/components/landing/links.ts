@@ -63,6 +63,7 @@ export const PRIVATE_PREFIXES = [
   "/invite/",
   "/landing",
   "/login",
+  "/mail/",
   "/onboarding",
   "/profile",
   "/repos",
