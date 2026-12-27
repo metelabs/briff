@@ -146,7 +146,7 @@ instance's URL):
 
 <!-- prettier-ignore -->
 ```yaml
-# Briff scan (briff-scan 0.2.0, pinned to @0)
+# Briff scan (briff-scan 0.2.1, pinned to @0)
 name: briff
 on:
   push: { branches: [main] }
@@ -228,14 +228,23 @@ Every request sends `user-agent: briff-scan/<version>`.
   `dist/cli.mjs` (yaml bundled, its ISC licence appended). Try it with
   `node packages/scan/dist/cli.mjs --dry-run`.
 - Release: bump `version` in `packages/scan/package.json` (a test then asks for the workflow
-  block above to be updated), merge, then from a checkout with `npm ci` done at the root:
-  ```bash
-  cd packages/scan
-  npm login                        # once per machine; the npm account that owns briff-scan
-  npm publish --access public      # prepublishOnly builds dist/cli.mjs first
-  npm view briff-scan version      # must print the new version
-  ```
-  A breaking change to options or payload needs a new major and a new workflow template.
+  block above to be updated) and merge. Then GitHub → **Actions** → **Publish briff-scan** →
+  **Run workflow** (branch `main`). `npm view briff-scan version` must print the new version, and its
+  page on npmjs.com shows a **Provenance** section naming the commit and the workflow run.
+- Nothing is published from a laptop: npm accepts the package only from
+  `.github/workflows/publish-scan.yml` in this repository (trusted publishing, no token anywhere). Users
+  can check a copy with `npm audit signatures`.
+- Set up once, by an owner of the npm package:
+  1. GitHub → the repository → **Settings** → **Environments** → **New environment** → `npm` →
+     **Required reviewers**: yourself; **Deployment branches and tags** → **Selected branches** → `main`.
+  2. npmjs.com → **Packages** → `briff-scan` → **Settings** → **Trusted publishing** → **GitHub
+     Actions**. Organization or user `metelabs`, Repository `briff`, Workflow filename
+     `publish-scan.yml`, Environment name `npm`; under Allowed actions tick `npm publish`. The values are
+     case-sensitive and npm checks them only when publishing.
+  3. Run the workflow within two days, or npm drops the setting and step 2 has to be repeated.
+  4. After it worked: the same Settings page → **Publishing access** → **Require two-factor
+     authentication and disallow tokens** → **Update Package Settings**.
+     A breaking change to options or payload needs a new major and a new workflow template.
 
 ## Scan session (atomic upload)
 
