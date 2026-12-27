@@ -680,8 +680,7 @@ export async function writeBulletins(
     synthesisRequests: 0,
     inputChars: 0,
     profilesRefreshed: 0,
-    emailsSent: 0,
-    emailsFailed: 0,
+    emailsQueued: 0,
     llmUnavailable: 0,
     withoutModel: 0,
     economyOrgs: 0,
@@ -877,9 +876,8 @@ export async function writeBulletins(
   }
 
   async function deliver(orgId: string, bulletinId: string, logger: Logger): Promise<void> {
-    const delivered = await deliverBulletin(db, orgId, bulletinId, logger, heartbeat);
-    counts.emailsSent += delivered.emailsSent;
-    counts.emailsFailed += delivered.emailsFailed;
+    const delivered = await deliverBulletin(db, orgId, bulletinId, logger);
+    counts.emailsQueued += delivered.emailsQueued;
   }
 
   async function prepareOrg(orgId: string): Promise<void> {

@@ -47,7 +47,6 @@ export interface MemberMailOutcome {
 export interface MemberMailArgs {
   orgId: string;
   kind: MemberMailKind;
-  bulletin?: MemberMailRetry["bulletin"];
   recipients: readonly Recipient[];
   render: (recipient: Recipient) => Omit<MailMessage, "to">;
   smtp: SmtpConfig;
@@ -65,7 +64,6 @@ export async function mailMembers(args: MemberMailArgs): Promise<MemberMailOutco
       orgId: args.orgId,
       userId: recipient.userId,
       kind: args.kind,
-      bulletin: args.bulletin,
       mail,
     };
     if (args.sendUntil !== undefined && Date.now() > args.sendUntil) {

@@ -29,8 +29,8 @@ interface Counts {
 const EMAIL_STATUS: Record<string, string> = {
   pending: "Email pending",
   failed: "Email failed",
-  // Handed to the retry jobs: "sent" without a send date.
-  sent: "Email being retried",
+  // Handed to the members' mail jobs, none of which got through yet: "sent" without a send date.
+  sent: "Email on its way",
   skipped: "Not emailed",
 };
 

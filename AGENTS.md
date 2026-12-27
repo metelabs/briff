@@ -417,7 +417,10 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`, `first-bulletin`,
   `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
-- Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
+- The bulletin run sends no mail itself: `deliverBulletin` moves the edition to `sent` and, in the same transaction,
+  queues one `member-mail` job per member (and the target jobs). Only the run that moves the status queues, so a second
+  worker or a rerun never mails an edition twice; `emailSentAt` is set by the first mail that goes out.
+- Other mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
   (12 attempts, about 6 h; `bulletin` names the edition: its email status follows, and a rewritten one is not sent) that resolves the address again, skips a member who left or unsubscribed,

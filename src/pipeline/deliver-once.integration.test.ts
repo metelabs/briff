@@ -17,12 +17,13 @@ vi.mock("@/lib/email/mailer", () => ({
 }));
 
 const { deliverBulletin } = await import("./deliver");
+const { memberMail } = await import("@/lib/email/member-mail");
 const { weeklyBulletin } = await import("./weekly");
 
 const url = process.env.TEST_DATABASE_URL;
 
-// The stale-lock check runs beside a bulletin run, so a long one has to keep its lock alive.
-describe.skipIf(!url)("bulletin runs keep their job's lock", () => {
+// The stale-lock check runs beside a bulletin run, so a second worker can pick the same job up.
+describe.skipIf(!url)("bulletin delivery happens once", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
   const suffix = crypto.randomUUID().slice(0, 8);
   const userIds = ["a", "b"].map((tag) => `beat-${tag}-${suffix}`);
@@ -65,6 +66,7 @@ describe.skipIf(!url)("bulletin runs keep their job's lock", () => {
   });
 
   afterAll(async () => {
+    await db.job.deleteMany({ where: { id: { in: (await mailJobs()).map((j) => j.id) } } });
     await db.org.deleteMany({ where: { id: orgId } });
     await db.user.deleteMany({ where: { id: { in: userIds } } });
     await db.$disconnect();
@@ -72,14 +74,32 @@ describe.skipIf(!url)("bulletin runs keep their job's lock", () => {
     resetEnvCache();
   });
 
-  it("beats before every mail and never stops between two members", async () => {
-    const beat = vi.fn(lost);
-    const counts = await deliverBulletin(db, orgId, bulletinId, log, beat);
-    expect(beat).toHaveBeenCalledTimes(2);
-    expect(counts.emailsSent).toBe(2);
-    expect(sent).toHaveLength(2);
-    const row = await withOrg(db, orgId).bulletin.findFirstOrThrow({ where: { id: bulletinId } });
-    expect(row.emailStatus).toBe("sent");
+  const mailJobs = () =>
+    db.job.findMany({
+      where: { type: "member-mail", payload: { path: ["orgId"], equals: orgId } },
+    });
+  const stored = () =>
+    withOrg(db, orgId).bulletin.findFirstOrThrow({
+      where: { id: bulletinId },
+      select: { emailStatus: true, emailSentAt: true },
+    });
+
+  it("queues each member's mail once, however many workers deliver the bulletin", async () => {
+    const runs = await Promise.all(
+      [1, 2, 3].map(() => deliverBulletin(db, orgId, bulletinId, log))
+    );
+    expect(runs.map((r) => r.emailsQueued).sort()).toEqual([0, 0, 2]);
+    const jobs = await mailJobs();
+    expect(jobs.map((j) => (j.payload as { userId: string }).userId).sort()).toEqual(userIds);
+    // Nothing is sent by the bulletin run itself; the send date comes with the first mail.
+    expect(sent).toEqual([]);
+    expect(await stored()).toEqual({ emailStatus: "sent", emailSentAt: null });
+
+    for (const job of jobs)
+      await memberMail({ db, log, jobId: job.id, payload: job.payload, heartbeat: async () => {} });
+    expect([...sent].sort()).toEqual(userIds.map((id) => `${id}@example.com`));
+    expect((await stored()).emailSentAt).not.toBeNull();
+    expect((await deliverBulletin(db, orgId, bulletinId, log)).emailsQueued).toBe(0);
   });
 
   it("stops the run between bulletins once another worker holds the job", async () => {
