@@ -51,18 +51,17 @@
     "lucide-react": "^1.57.0",
     "mdast-util-to-string": "^4.0.0",
     "minisearch": "^7.2.0",
-    "next": "16.4.1",
+    "next": "16.5.3",
     "node-cron": "^4.6.0",
     "nodemailer": "^10.1.1",
     "pg": "^8.23.1",
-    "react": "19.3.0",
-    "react-dom": "19.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "remark-gfm": "^4.0.1",
     "remark-parse": "^11.0.0",
     "remark-rehype": "^11.1.2",
     "semver": "^7.8.5",
     "server-only": "^0.0.1",
-    "shadcn": "^4.21.5",
     "shiki": "^4.6.0",
     "simple-icons": "^16.38.0",
     "smol-toml": "^1.8.0",
@@ -85,7 +84,7 @@
     "dotenv": "^18.0.8",
     "esbuild": "^0.28.2",
     "eslint": "^9",
-    "eslint-config-next": "16.4.1",
+    "eslint-config-next": "16.5.3",
     "prettier": "^3.9.10",
     "prettier-plugin-tailwindcss": "^0.8.1",
     "prisma": "^7.10.0",
@@ -96,5 +95,9 @@
   },
   "engines": {
     "node": ">=22.12"
+  },
+  "overrides": {
+    "mysql2": "^3.24.7",
+    "effect": "^3.22.1"
   }
 }
