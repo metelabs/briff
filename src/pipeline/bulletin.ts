@@ -1197,22 +1197,24 @@ const INSTALLS: readonly { prefix: RegExp; target: (pkg: string, version: string
     { prefix: /^cargo update -p /, target: (pkg, v) => [`${pkg} --precise ${v}`] },
   ];
 
-/** How prose may start in lower case: a condition ("until the stable SDK ships") or a plain verb. */
+/** How a sentence may start: a condition ("until the stable SDK ships") or a step that is not a command. */
 const PHRASE_START =
-  /^(?:after|also|as|at|before|by|during|for|from|if|in|no|none|not|nothing|on|once|only|or|since|the|this|to|unless|until|when|whenever|where|while|with|without|adopt|bump|check|consider|do|enable|disable|evaluate|ignore|keep|migrate|move|pin|plan|raise|read|rebuild|remove|replace|review|rotate|see|skip|switch|try|update|upgrade|use|wait)\b/;
+  /^(?:after|also|as|at|before|by|during|for|from|if|in|no|none|not|nothing|on|once|only|or|since|the|this|to|unless|until|when|whenever|where|while|with|without|add|adjust|adopt|allow|apply|audit|avoid|budget|bump|change|check|choose|compare|confirm|consider|decide|disable|do|drop|enable|evaluate|expect|finish|fix|follow|ignore|keep|look|make sure|migrate|monitor|move|pin|plan|prepare|raise|read|rebuild|redeploy|regenerate|remove|rename|renew|replace|review|rotate|schedule|see|set|skip|stay|stop|submit|switch|test|try|update|upgrade|use|verify|wait|watch)\b/i;
 
 /** An option, a shell operator or path, or a program given something to run or fetch. */
 const COMMAND_IN_TEXT =
   /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})?\/\w|(?:^|\s)(?:~|\.{1,2})\/|\b(?:command|commands|run|execute|terminal|shell)\b[^.]*:\s*\S|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
 
-/** "Run make install", "execute payload": what follows is a command unless an article does. */
+/** Words that hand the reader something to run, however the sentence is built around them. */
 const RUN_SOMETHING =
-  /\b(?:run|runs|running|execute|exec|type|paste|invoke|launch)\s+(?!(?:the|a|an|your|its?|their|this|these|those|all|every|each|both|any|on|in|with|under|into|as|before|after|again)\b)\S/i;
+  /\b(?:run|execute|executing|exec|invoke|launch|type|paste|enter|command|commands|terminal|shell|console|prompt|script|scripts|one-liner)\b/i;
 
 /**
  * Model text that may stand as an action. Its source is a release note anyone can write, and an
  * action is there to be copied into a terminal, so only two forms pass: an install of the item's
- * own package at a version the item released, and prose without a command in it.
+ * own package at a version the item released, and a sentence that starts like a step or a condition
+ * and never mentions running anything. A dropped action falls back to the derived one, so a wrong
+ * refusal costs a specific sentence and nothing else.
  */
 export function safeModelAction(
   text: string,
@@ -1229,10 +1231,12 @@ export function safeModelAction(
       if (versions.some((v) => target(pkg, v).includes(named))) return text;
     }
   }
-  const prose = /^\p{Lu}/u.test(text) || PHRASE_START.test(text);
-  return prose && !isCommand(text) && !COMMAND_IN_TEXT.test(text) && !RUN_SOMETHING.test(text)
-    ? text
-    : "";
+  const prose =
+    PHRASE_START.test(text) &&
+    !isCommand(text) &&
+    !COMMAND_IN_TEXT.test(text) &&
+    !RUN_SOMETHING.test(text);
+  return prose ? text : "";
 }
 
 function escapeRegExp(text: string): string {

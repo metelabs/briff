@@ -234,7 +234,9 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   item's affected repos (`namesRepoSubset`, full name or last path segment) falls back to the
   derived action, else the must-act fallback. Before that `safeModelAction` drops a model command that
   is neither the derived one nor an install of the item's own package at a version it released
-  (release notes are written by third parties, and an action is there to be copied into a terminal).
+  (release notes are written by third parties, and an action is there to be copied into a terminal),
+  and any sentence that does not start like a step or a condition or that mentions running something.
+  It is a filter against commands; it does not claim that a sentence is good advice.
 - Repo names never reach the LLM (docs/PRIVACY.md): every request that carries them goes through
   `repoAliases` (`src/llm/pseudonym.ts`): structured repo fields become `repo-N` (code-point order of
   the request's names), free text (`suggested_action`, profile text) is rewritten whole-token, and the
