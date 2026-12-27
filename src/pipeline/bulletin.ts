@@ -1557,6 +1557,25 @@ export function assembleBulletin(
   };
 }
 
+/**
+ * What assembleBulletin gets when no model wrote the bulletin: every must-act item, then the
+ * best-ranked others, each with its own title and first sentence. The actions are derived anyway.
+ */
+export function outputWithoutModel(selected: readonly SelectedCandidate[]): SynthesisOutput {
+  const entries = selected.map((c, i) => ({
+    c,
+    entry: { ref: i + 1, headline: c.title, line: firstSentence(c.rawText) },
+  }));
+  return {
+    summary: "",
+    act: entries.filter(({ c }) => c.mustAct).map(({ entry }) => ({ ...entry, action: "" })),
+    know: entries
+      .filter(({ c }) => !c.mustAct)
+      .slice(0, KNOW_LIMIT)
+      .map(({ entry }) => ({ ...entry, what_to_do: { kind: "read" as const, note: "" } })),
+  };
+}
+
 /** Subjects stay within this many characters when the stream name allows it. */
 export const SUBJECT_MAX = 78;
 
