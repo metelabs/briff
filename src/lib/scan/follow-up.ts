@@ -35,7 +35,10 @@ export function scanFollowUpKey(orgId: string): string {
   return `collect-sources:scan:${orgId}`;
 }
 
-/** The org's first edition, queued once by that pass (src/pipeline/first-bulletin.ts). */
-export function firstBulletinKey(orgId: string): string {
-  return `first-bulletin:${orgId}`;
+/**
+ * The org's first edition, queued by that pass (src/pipeline/first-bulletin.ts): once, and once more
+ * after every quiet week, as an attempt that found nothing to show must not be the last.
+ */
+export function firstBulletinKey(orgId: string, quietWeeks = 0): string {
+  return `first-bulletin:${orgId}${quietWeeks > 0 ? `:${quietWeeks}` : ""}`;
 }

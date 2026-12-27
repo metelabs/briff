@@ -61,9 +61,10 @@ import type { RepoInstall } from "./upgrades";
 import { smtpConfig } from "@/lib/email/mailer";
 import { asEcosystem, asPackageManager } from "@scan/ecosystems";
 
-import { NO_MODEL } from "./bulletin-model";
+import { NO_MODEL, QUIET_WEEK } from "./bulletin-model";
 import { deliverBulletin } from "./deliver";
 import { refreshProfile } from "./profile";
+import { quietWeek } from "./quiet-week";
 import { pseudonymiseSynthesisInput, restoreSynthesisOutput } from "./synthesis-privacy";
 import { parseWeights } from "./weights";
 
@@ -365,12 +366,14 @@ export interface PreparedStream {
   candidates: number;
   /** The org was past its monthly LLM budget: triage model, shorter output, "Condensed edition". */
   economy?: boolean;
+  /** Nothing to report: the summary of the short edition that says so. */
+  quiet?: string;
 }
 
 /**
  * Selection and synthesis input for one stream and the current week. The period
  * starts where the stream's previous bulletin ended.
- * Null when there is nothing to report.
+ * A week with nothing to report comes back as `quiet`; null when Briff cannot vouch for it.
  */
 export async function prepareStream(
   db: PrismaClient,
@@ -422,14 +425,14 @@ export async function prepareStream(
     { id: { in: stream.repoIds } },
     { gte: periodStart, lt: periodEnd }
   );
-  if (
+  const nothing =
     selected.length === 0 &&
     alerts.summaries.length === 0 &&
     alerts.backlogAdvisories === 0 &&
     eolFacts.length === 0 &&
-    baseImages.length === 0
-  )
-    return null;
+    baseImages.length === 0;
+  const quiet = nothing ? await quietWeek(db, orgId, stream.repoIds, ctx.now) : undefined;
+  if (quiet === null) return null;
 
   const input = buildSynthesisInput({
     language: ctx.language,
@@ -462,9 +465,16 @@ export async function prepareStream(
     orgRepoNames: orgRepos.map((r) => r.name),
     privateActionNames: actionDeps.map((d) => d.package.name),
     input,
-    inputHash: baseImages.length
-      ? createHash("sha256").update(synthesisHash).update(JSON.stringify(baseImages)).digest("hex")
-      : synthesisHash,
+    // A quiet week stays the same edition however its counts move: a rerun must not mail it again.
+    inputHash: quiet
+      ? createHash("sha256").update(`quiet:${stream.id}`).digest("hex")
+      : baseImages.length
+        ? createHash("sha256")
+            .update(synthesisHash)
+            .update(JSON.stringify(baseImages))
+            .digest("hex")
+        : synthesisHash,
+    ...(quiet && { quiet }),
     inputChars: JSON.stringify(input).length,
     candidates: candidates.length,
   };
@@ -517,16 +527,20 @@ function minorItemData(
 }
 
 /**
- * Rewrites only the minor rows of a bulletin whose synthesis input did not change: the
- * count is part of that input, the listed items are not.
+ * Rewrites only the minor rows of a bulletin whose input hash did not change, and their count:
+ * a quiet week's hash does not cover it.
  */
 async function replaceMinorItems(
   db: PrismaClient,
   orgId: string,
   bulletinId: string,
-  minor: readonly MinorRow[]
+  { minor, minorCount }: Pick<PreparedStream, "minor" | "minorCount">
 ): Promise<void> {
   await withOrg(db, orgId).$transaction(async (tx) => {
+    await tx.bulletin.updateMany({
+      where: { id: bulletinId, minorCount: { not: minorCount } },
+      data: { minorCount },
+    });
     await tx.bulletinItem.deleteMany({ where: { bulletinId, bucket: "minor" } });
     if (minor.length > 0)
       await tx.bulletinItem.createMany({ data: minorItemData(orgId, bulletinId, minor) });
@@ -566,10 +580,12 @@ export async function storeBulletin(
   const subject = bulletinSubject(
     stream.name,
     ctx.week,
-    assembled.items.flatMap((i) => {
-      const c = byId.get(i.itemId);
-      return i.section === "act" && c ? [subjectTopic(c, i.headline)] : [];
-    })
+    prepared.quiet
+      ? ["nothing new"]
+      : assembled.items.flatMap((i) => {
+          const c = byId.get(i.itemId);
+          return i.section === "act" && c ? [subjectTopic(c, i.headline)] : [];
+        })
   );
   const data = {
     periodStart: prepared.periodStart,
@@ -578,7 +594,9 @@ export async function storeBulletin(
     model: res.model,
     promptVersion: ctx.promptVersion,
     subject,
-    summary: [assembled.summary, ...(prepared.eolFacts ?? [])].filter(Boolean).join("\n\n"),
+    summary: [prepared.quiet ?? assembled.summary, ...(prepared.eolFacts ?? [])]
+      .filter(Boolean)
+      .join("\n\n"),
     minorCount: prepared.minorCount,
     inputHash: prepared.inputHash,
     condensed: prepared.economy === true,
@@ -672,6 +690,7 @@ export async function writeBulletins(
     generated: 0,
     unchanged: 0,
     empty: 0,
+    quiet: 0,
     candidates: 0,
     selected: 0,
     dropped: 0,
@@ -705,7 +724,9 @@ export async function writeBulletins(
     promptVersion: prompt.version,
   };
 
+  const monday = orgId === undefined;
   const toSynthesise: PreparedStream[] = [];
+  const quiet: PreparedStream[] = [];
   const toRedeliver: { orgId: string; bulletinId: string }[] = [];
 
   const orgs = await db.org.findMany({
@@ -760,6 +781,14 @@ export async function writeBulletins(
       bulletin: true,
     });
     await publish(prepared, entry.response);
+  }
+  for (const prepared of quiet) {
+    await heartbeat();
+    await publish(prepared, {
+      data: outputWithoutModel([]),
+      model: QUIET_WEEK,
+      usage: { inputTokens: 0, outputTokens: 0 },
+    });
   }
   for (const r of toRedeliver) {
     await heartbeat();
@@ -931,7 +960,8 @@ export async function writeBulletins(
     // re-sends) a bulletin already stored this week; only a changed input does.
     const found = await prepareStream(db, orgId, stream, ctx);
     const prepared = found && { ...found, economy };
-    if (!prepared) {
+    // first-bulletin runs on any day: only the Monday run can speak for a week.
+    if (!prepared || (prepared.quiet && !monday)) {
       counts.empty++;
       log.info({ orgId, streamId: stream.id }, "bulletin: nothing to report");
       return;
@@ -944,12 +974,21 @@ export async function writeBulletins(
     });
     if (existing && existing.inputHash === prepared.inputHash) {
       counts.unchanged++;
-      await replaceMinorItems(db, orgId, existing.id, prepared.minor);
+      await replaceMinorItems(db, orgId, existing.id, prepared);
       const retryEmail =
         existing.emailStatus === "pending" ||
         existing.emailStatus === "failed" ||
         (existing.emailStatus === "skipped" && smtpConfig() !== null);
       if (retryEmail) toRedeliver.push({ orgId, bulletinId: existing.id });
+      return;
+    }
+    if (prepared.quiet) {
+      // An edition with news already went out this week: nothing left of it is no news.
+      if (existing) counts.empty++;
+      else {
+        counts.quiet++;
+        quiet.push({ ...prepared, economy: false });
+      }
       return;
     }
     counts.synthesisRequests++;

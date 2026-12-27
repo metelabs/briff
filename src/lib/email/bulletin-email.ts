@@ -21,6 +21,7 @@ import {
   advisoryCount,
   backlogNote,
   editionNote,
+  isQuiet,
   restCount,
   type BulletinView,
   type BulletinViewItem,
@@ -157,12 +158,13 @@ export function renderBulletinEmail(view: BulletinView, links: EmailLinks): Rend
   const rest = restCount(view);
   const note = editionNote(view);
   const backlog = backlogNote(view);
+  const nothing = isQuiet(view) ? t.nothing_new : t.nothing_to_do;
 
   const actHtml = `${sectionHeading(t.act_title, view.act.length)}
 ${
   view.act.length > 0
     ? view.act.map((item) => actCard(item, t, detailsUrl(item))).join("\n")
-    : `<p class="b-muted" style="font-size:15px;color:${C.muted};margin:0;">${esc(t.nothing_to_do)}</p>`
+    : `<p class="b-muted" style="font-size:15px;color:${C.muted};margin:0;">${esc(nothing)}</p>`
 }`;
 
   const knowHtml =
@@ -209,7 +211,7 @@ ${restHtml}`,
   if (backlog) textParts.push(backlog, "");
   if (note) textParts.push(note, "");
   textParts.push(caps(t.act_title), "");
-  if (view.act.length === 0) textParts.push(t.nothing_to_do, "");
+  if (view.act.length === 0) textParts.push(nothing, "");
   for (const item of view.act) {
     const top = kicker(item, t);
     textParts.push(`* ${top ? `[${top}] ` : ""}${item.headline}`);

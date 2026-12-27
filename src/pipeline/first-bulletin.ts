@@ -6,6 +6,7 @@ import { enqueueJobOnceIn } from "@/lib/jobs/queue";
 import { firstBulletinKey } from "@/lib/scan/follow-up";
 import type { JobContext, JobResult } from "@/worker/types";
 
+import { QUIET_WEEK } from "./bulletin-model";
 import { nextBulletinAt } from "./home";
 import { weekStartOf } from "./bulletin";
 import { triageItemsOf } from "./triage";
@@ -18,27 +19,35 @@ import { writeBulletins } from "./weekly";
 /** The Monday run is this close: it writes the first edition itself. */
 const MONDAY_IS_NEAR_MS = 4 * 3_600_000;
 
+/** A quiet week's edition had nothing to show, so the first one with news is still to come. */
+const WITH_NEWS = { model: { not: QUIET_WEEK } };
+
 /** Whether the org is still to get its first edition: a stream wants one and none was written. */
 async function isWaiting(db: PrismaClient, orgId: string): Promise<boolean> {
   const scoped = withOrg(db, orgId);
   const [bulletins, streams] = await Promise.all([
-    scoped.bulletin.count({ where: { weekStart: { lt: weekStartOf(new Date()) } } }),
+    scoped.bulletin.count({ where: { ...WITH_NEWS, weekStart: { lt: weekStartOf(new Date()) } } }),
     scoped.bulletinStream.count({ where: { weeklyBulletin: true, repos: { some: {} } } }),
   ]);
   return bulletins === 0 && streams > 0;
 }
 
-/** Queues the org's first edition, once ever, however many scan runs get here at once. */
+/** Queues the org's first edition, once, however many scan runs get here at once. */
 export async function scheduleFirstBulletin(
   db: PrismaClient,
   orgId: string,
   now: Date
 ): Promise<void> {
   if (nextBulletinAt(now).getTime() - now.getTime() < MONDAY_IS_NEAR_MS) return;
-  if ((await withOrg(db, orgId).bulletin.count()) > 0 || !(await isWaiting(db, orgId))) return;
+  if (
+    (await withOrg(db, orgId).bulletin.count({ where: WITH_NEWS })) > 0 ||
+    !(await isWaiting(db, orgId))
+  )
+    return;
+  const quietWeeks = await withOrg(db, orgId).bulletin.count({ where: { model: QUIET_WEEK } });
   await db.$transaction((tx) =>
     enqueueJobOnceIn(tx, "first-bulletin", {
-      dedupeKey: firstBulletinKey(orgId),
+      dedupeKey: firstBulletinKey(orgId, quietWeeks),
       runAfter: now,
       payload: { orgId },
     })
@@ -57,7 +66,7 @@ export async function firstBulletin(ctx: JobContext): Promise<JobResult> {
   if (!(await isWaiting(ctx.db, orgId))) return { counts: { skipped: 1 } };
   // Held back past Monday by its scan, it would write and send that run's edition again.
   const started = (ctx.attempt ?? 1) === 1;
-  if (started && (await withOrg(ctx.db, orgId).bulletin.count()) > 0) {
+  if (started && (await withOrg(ctx.db, orgId).bulletin.count({ where: WITH_NEWS })) > 0) {
     return { counts: { skipped: 1 } };
   }
   const triage = await triageItemsOf(ctx, orgId);
