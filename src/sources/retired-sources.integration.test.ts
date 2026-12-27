@@ -47,24 +47,31 @@ describe.skipIf(!url)("feeds that went to every org", () => {
     });
     const { id: packageId } = await db.package.upsert({
       where: { ecosystem_name: { ecosystem: "GitHub", name: "Dokploy/dokploy" } },
-      create: { ecosystem: "GitHub", name: "Dokploy/dokploy", releaseFeedUrl: feed },
-      update: { releaseFeedUrl: feed },
+      create: { ecosystem: "GitHub", name: "Dokploy/dokploy", releaseFeedUrl: null },
+      update: { releaseFeedUrl: null },
     });
     const match = { itemId: item.id, reason: "trait:always", score: 0.4, repoIds: [] };
-    const [picked, other] = await Promise.all(
-      ["picked", "other"].map(async (tag) => {
+    const [picked, other, late] = await Promise.all(
+      ["picked", "other", "late"].map(async (tag) => {
         const { id } = await db.org.create({ data: { name: `retired-${tag}-${suffix}` } });
         orgs.push(id);
-        await withOrg(db, id).itemMatch.create({ data: { orgId: id, ...match } });
+        // "late" picked the tool after the release was matched to everyone.
+        if (tag !== "late")
+          await withOrg(db, id).itemMatch.create({ data: { orgId: id, ...match } });
         return id;
       })
     );
-    const { id: repoId } = await withOrg(db, picked).repo.create({
-      data: { orgId: picked, name: "tools", source: "manual", included: true },
-    });
-    await withOrg(db, picked).dependency.create({
-      data: { orgId: picked, repoId, packageId, installedVersion: "*", direct: true },
-    });
+    const pick = async (orgId: string) => {
+      const { id: repoId } = await withOrg(db, orgId).repo.create({
+        data: { orgId, name: "tools", source: "manual", included: true },
+      });
+      await withOrg(db, orgId).dependency.create({
+        data: { orgId, repoId, packageId, installedVersion: "*", direct: true },
+      });
+      return repoId;
+    };
+    const repoId = await pick(picked);
+    const lateRepoId = await pick(late);
 
     await syncCuratedSources(db, new Map());
     const read = (orgId: string) =>
@@ -76,6 +83,7 @@ describe.skipIf(!url)("feeds that went to every org", () => {
       reason: expect.stringMatching(/^release:/),
       repoIds: [repoId],
     });
+    expect((await read(late)).repoIds).toEqual([lateRepoId]);
     expect(await read(other)).toEqual({ reason: "trait:always", repoIds: [] });
   });
 

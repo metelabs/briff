@@ -33,7 +33,7 @@ export const RETIRED_SOURCES = {
   disabled: ["https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md"],
   /** Also the release feed of the picked tool, so the row stays as that. */
   toolFeeds: [
-    { url: "https://github.com/Dokploy/dokploy/releases.atom", name: "Dokploy/dokploy releases" },
+    { url: "https://github.com/Dokploy/dokploy/releases.atom", repository: "Dokploy/dokploy" },
   ],
 } as const;
 
