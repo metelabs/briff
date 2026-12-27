@@ -524,6 +524,11 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     ones are grouped per package under "Transitive dependencies", labelled, without a fix.
   - `deliveredAt` is set once an email covered the alert (SMTP missing or failing → retried next run;
     stale ones are dropped). Nothing is sent twice.
+- refresh-packages looks up at most 2500 packages a run (`packagesToRefresh`, `src/sources/refresh-plan.ts`):
+  packages never found in their registry are taken in turns per org, so one org's huge or made-up list
+  delays only itself, and packages with a known version keep half of the run. A name the registry
+  does not have is asked again weekly. An upload creates `Package` rows only after the repo limit let
+  the repo in.
 - triage-items: matched, untriaged items published in the last 14 days, reached through an
   included repo (or stack-wide), up to 400 per run, one Haiku request per source (at most 20 items, so a
   feed cannot influence how another one is classified), all requests in one

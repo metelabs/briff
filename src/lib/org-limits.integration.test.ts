@@ -65,6 +65,18 @@ describe.skipIf(!url)("organisation capacity", () => {
     expect(scans.filter((r) => r.status === "rejected")).toHaveLength(1);
     const scoped = withOrg(db, orgId);
     expect(await scoped.repo.count()).toBe(10);
+    // A refused repo adds nothing to the package catalog every org shares.
+    const unseen = `refused-${Date.now().toString(36)}`;
+    const { repos, ...upload } = payload("acme/refused");
+    const refused = {
+      ...upload,
+      repos: repos.map((r) => ({
+        ...r,
+        dependencies: [{ name: unseen, version: "1.0.0", direct: true }],
+      })),
+    };
+    await expect(ingestScan(db, orgId, refused)).rejects.toThrow("Repository limit reached");
+    expect(await db.package.count({ where: { name: unseen } })).toBe(0);
     await expect(ingestScan(db, orgId, payload("acme-limits/r0"))).resolves.toHaveLength(1);
     const streams = await Promise.allSettled([
       createLimitedStream(db, orgId, "One"),
