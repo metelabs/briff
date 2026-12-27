@@ -41,7 +41,9 @@ export function fixPrompt(group: AlertPackageGroup): string | null {
 
   lines.push("What applies to which repository:");
   for (const fix of group.fixes) {
-    const step = [fix.text, fix.command && `\`${oneLine(fix.command)}\``].filter(Boolean).join(" ");
+    const step = [fix.text && oneLine(fix.text), fix.command && `\`${oneLine(fix.command)}\``]
+      .filter(Boolean)
+      .join(" ");
     const repos = fix.installs.length
       ? fix.installs.map((i) => {
           const versions = i.installed.map(oneLine).join(", ") || "version unknown";
