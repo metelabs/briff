@@ -22,9 +22,10 @@ function accountEmail(args: {
   action: string;
   url: string;
   note: string;
+  reason?: string;
   instanceUrl?: string;
 }): RenderedEmail {
-  const footer = instanceFooter(REASON, args.instanceUrl);
+  const footer = instanceFooter(args.reason ?? REASON, args.instanceUrl);
   const body = [
     emailHeadline(args.heading),
     emailParagraph(args.lead),
@@ -85,6 +86,21 @@ export function renderVerificationEmail(
     action: change ? "Confirm new address" : "Verify email address",
     url,
     note: "The link expires in 24 hours.",
+    instanceUrl,
+  });
+}
+
+/** To the current address when a change to another one was asked for; the button resets the password. */
+export function renderEmailChangeNotice(newEmail: string, instanceUrl: string): RenderedEmail {
+  return accountEmail({
+    subject: "Briff · your account email is about to change",
+    heading: "Your account email is about to change",
+    lead: `Someone signed in to your Briff account asked to change its address to ${newEmail}. It changes once the link sent there is opened. If this was you, there is nothing to do.`,
+    action: "This was not me: reset my password",
+    url: `${instanceUrl.replace(/\/$/, "")}/forgot-password`,
+    note: "A new password signs out every device and cancels the change. After the change, this address can no longer reset the password.",
+    // Not the usual footer: that one says to ignore the email.
+    reason: "You got this email because this is the address of a Briff account.",
     instanceUrl,
   });
 }

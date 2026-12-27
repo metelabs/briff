@@ -18,6 +18,8 @@ export interface Flash {
 export const LINK_ERRORS: Record<string, string> = {
   USER_NOT_FOUND: "This link was already used. Your email change is done if you opened it before.",
   TOKEN_EXPIRED: "This link expired. Request a new one.",
+  CHANGE_CANCELLED:
+    "Your password changed after this link was sent, so the email change was cancelled. Request it again.",
   INVALID_TOKEN: "This link is not valid. Request a new one.",
   INVALID_USER:
     "This link belongs to another account. Sign in with that account and open it again.",

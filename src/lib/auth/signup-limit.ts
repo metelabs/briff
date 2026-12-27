@@ -20,6 +20,9 @@ export const AUTH_LIMITS = {
 /** Sign-ins per IP *and* account per hour. Not per account alone: that would let anyone lock it. */
 const SIGN_INS_PER_ACCOUNT = 10;
 
+/** Far above typing a whole stack by hand; GitHub allows 5000 an hour for the whole instance. */
+export const LOOKUPS_PER_HOUR = 300;
+
 export type LimitedAuthPath = keyof typeof AUTH_LIMITS;
 
 export function isLimitedAuthPath(path: string): path is LimitedAuthPath {
@@ -49,6 +52,11 @@ export function authAttemptAllowed(
 /** Confirmation emails a user may have sent to delivery addresses per hour. */
 export function deliveryConfirmationAllowed(userId: string, now = Date.now()): boolean {
   return take(`delivery ${userId}`, 5, now);
+}
+
+/** Names the stack picker may ask a registry or GitHub about, per user and hour. */
+export function lookupAllowed(userId: string, now = Date.now()): boolean {
+  return take(`lookup ${userId}`, LOOKUPS_PER_HOUR, now);
 }
 
 /** The narrower window of one IP guessing one account's password. */

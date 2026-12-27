@@ -13,6 +13,7 @@ import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
 import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
+import { emailChangeVoided } from "./pending-email-change";
 import {
   accountSignInAllowed,
   authAttemptAllowed,
@@ -43,6 +44,9 @@ function createAuth() {
     advanced: { ipAddress: { ipAddressHeaders: ["x-real-ip"] } },
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path === "/verify-email" && (await emailChangeVoided(db, ctx.query?.token))) {
+          throw ctx.redirect(`${VERIFIED_CALLBACK}&error=CHANGE_CANCELLED`);
+        }
         if (!isLimitedAuthPath(ctx.path)) return;
         const ip = ctx.headers?.get("x-real-ip");
         const body: unknown = ctx.body;

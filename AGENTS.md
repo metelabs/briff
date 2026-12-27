@@ -147,7 +147,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   built from the reusable pieces in `src/lib/email/components.ts`): password reset (`/forgot-password`
   → Better Auth link, 1 h → `/reset-password`; all sessions revoked), email verification on sign-up
   (24 h, never required to sign in; banner with resend in the shell and onboarding), Settings →
-  Account change email (link to the new address) and change password (other sessions revoked).
+  Account change email (link to the new address, notice to the old one; a password set after the request voids the link, `pending-email-change.ts`) and change password (other sessions revoked).
   Endpoints that send email or check a password are limited per IP in `AUTH_LIMITS`
   (`signup-limit.ts`), both as Better Auth `customRules` and in the before-hook, because Server
   Actions call `auth.api.*` directly and skip Better Auth's limiter; sign-ins also per IP and account.

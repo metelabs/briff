@@ -244,19 +244,19 @@ export function installCommand(
     case "RubyGems":
       return `set ${pkg} in Gemfile to "~> ${version}", then run bundle update ${shellWord(pkg)} --conservative`;
     case "Packagist":
-      return `composer require${variant.dev ? " --dev" : ""} ${pkg}:^${version}`;
+      return `composer require${variant.dev ? " --dev" : ""} ${shellWord(`${pkg}:^${version}`)}`;
     case "PyPI":
       return pythonInstall(variant, pkg, version);
     case "Go":
       // A replaced module is built from its replacement, which `go get` leaves as it is;
       // `go mod edit` reads only go.mod, so tidy fetches the new version and its go.sum lines.
       if (variant.requirement)
-        return `go mod edit -replace=${variant.requirement}=${pkg}@v${version} && go mod tidy`;
+        return `go mod edit ${shellWord(`-replace=${variant.requirement}=${pkg}@v${version}`)} && go mod tidy`;
       // go.mod has no development section; `go get` keeps the requirement where it is.
-      return `go get ${pkg}@v${version}`;
+      return `go get ${shellWord(`${pkg}@v${version}`)}`;
     case "npm":
       // npm updates a package in the section that declares it.
-      return `npm i ${pkg}@${version}`;
+      return `npm i ${shellWord(`${pkg}@${version}`)}`;
   }
 }
 
@@ -295,12 +295,14 @@ export function whyCommand(
     case "RubyGems":
       return `bundle exec gem dependency ${shellWord(pkg)} --reverse-dependencies`;
     case "Packagist":
-      return `composer why ${pkg}`;
+      return `composer why ${shellWord(pkg)}`;
     case "PyPI":
-      return manager === "uv" ? `uv tree --invert --package ${pkg}` : `pipdeptree -r -p ${pkg}`;
+      return manager === "uv"
+        ? `uv tree --invert --package ${shellWord(pkg)}`
+        : `pipdeptree -r -p ${shellWord(pkg)}`;
     case "Go":
-      return `go mod why -m ${pkg}`;
+      return `go mod why -m ${shellWord(pkg)}`;
     case "npm":
-      return `npm ls ${pkg}`;
+      return `npm ls ${shellWord(pkg)}`;
   }
 }
