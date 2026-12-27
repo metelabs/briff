@@ -200,6 +200,17 @@ export const PLAN_ALLOWANCES: Readonly<Record<PlanId, PlanAllowances>> = {
   unlimited: { llmBudgetUsd: null, scanUploadsPerDay: null, githubInstallations: null },
 };
 
+/** What the priced plans allow besides repos, streams and people, in words (pricing FAQ). */
+export function allowanceSentence(): string {
+  const list = (value: (id: PlanId) => number | null) =>
+    PRICED_PLANS.map((p) => `${value(p.id) ?? "unlimited"} on ${p.name}`).join(", ");
+  return [
+    `Scan uploads a day: ${list((id) => PLAN_ALLOWANCES[id].scanUploadsPerDay)}.`,
+    `GitHub App installations: ${list((id) => PLAN_ALLOWANCES[id].githubInstallations)}.`,
+    `Items in stacks picked by hand: ${list((id) => PLAN_STACK_ITEMS[id])}.`,
+  ].join(" ");
+}
+
 /** A per-plan allowance that only the hosted service enforces; null = unlimited. */
 export function planAllowance(
   plan: PlanId,

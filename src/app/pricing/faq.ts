@@ -1,4 +1,4 @@
-import { PLANS } from "@/lib/plans";
+import { allowanceSentence, PLANS } from "@/lib/plans";
 
 // Ordered by what a visitor asks first; the first one opens by default.
 export const FAQ: { id: string; q: string; a: string }[] = [
@@ -11,6 +11,11 @@ export const FAQ: { id: string; q: string; a: string }[] = [
     id: "limits",
     q: "What happens when I reach a limit?",
     a: "Nothing is deleted and nothing stops working. New repos past the limit are refused: briff-scan reports the limit, the GitHub App leaves them unlinked and Repos says so. A new stream past the limit is refused the same way. Move to a larger plan or remove a repo, then rescan.",
+  },
+  {
+    id: "allowances",
+    q: "Are there other limits?",
+    a: `A few, set well above normal use. ${allowanceSentence()} Each plan also has a monthly AI budget for writing the bulletins; past it the weekly bulletin comes as a condensed edition. Security alerts do not use that budget and never stop because of it.`,
   },
   {
     id: "repo",

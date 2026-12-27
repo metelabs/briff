@@ -4,12 +4,14 @@ import {
   EventName,
   NodeRuntime,
   Webhooks,
+  type AdjustmentNotification,
   type EventEntity,
   type TransactionNotification,
 } from "@paddle/paddle-node-sdk";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { enqueueJobOnceIn } from "@/lib/jobs/queue";
 
 import type { PaddleEnv } from "./catalog";
 import { signedOrgId } from "./org-link";
@@ -20,6 +22,7 @@ import {
   queueNotices,
   resolveSubscriptionOrg,
   type BillingTx,
+  type OperatorNotice,
 } from "./sync";
 
 // POST /api/billing/paddle (docs/BILLING.md): the route verifies the signature, then hands the
@@ -44,6 +47,27 @@ const RECORDED_EVENTS: ReadonlySet<string> = new Set([
   EventName.TransactionPaymentFailed,
   EventName.CustomerUpdated,
 ]);
+
+/** Money going back. Paddle leaves the subscription as it is, so a person decides about the plan. */
+const RETURNED_MONEY: ReadonlySet<string> = new Set(["refund", "chargeback", "chargeback_warning"]);
+
+/** The operator's alert for an approved refund or chargeback, else null. */
+function returnedMoney(event: EventEntity): OperatorNotice | null {
+  if (
+    event.eventType !== EventName.AdjustmentCreated &&
+    event.eventType !== EventName.AdjustmentUpdated
+  )
+    return null;
+  const a = event.data as AdjustmentNotification;
+  if (!RETURNED_MONEY.has(a.action) || a.status !== "approved") return null;
+  const what = a.action.replaceAll("_", " ");
+  return {
+    // Per adjustment: a second refund on the same day is news too.
+    jobType: `paddle-adjustment:${a.id}`,
+    headline: `Billing: ${a.type} ${what} on ${a.transactionId}`,
+    summary: `Paddle approved a ${a.type} ${what} on transaction ${a.transactionId}${a.subscriptionId ? ` (subscription ${a.subscriptionId})` : ""}. The plan stays as it is: cancel the subscription in Paddle if the customer should lose it.`,
+  };
+}
 
 /** The verified event, or null for a bad signature, a stale timestamp or a malformed body. */
 export async function verifyPaddleEvent(
@@ -127,6 +151,7 @@ async function processEvent(
     const data = event.data as Parameters<typeof snapshotOf>[0];
     const snap = snapshotOf(data, options.env);
     const orgId = await resolveSubscriptionOrg(db, snap, options.authSecret);
+    if (!orgId) return recordOnly(db, event.eventId, "org deleted");
     return withOrg(db, orgId).$transaction(async (tx) => {
       if (!(await claim(tx, event.eventId))) return "duplicate";
       const result = await applySubscription(tx, orgId, snap, occurredAt, now);
@@ -138,10 +163,32 @@ async function processEvent(
   if (event.eventType === EventName.TransactionCompleted) {
     return linkCustomer(db, event.eventId, event.data as TransactionNotification, options);
   }
+  const notice = returnedMoney(event);
+  if (notice)
+    return db.$transaction(async (tx) => {
+      if (!(await claim(tx, event.eventId))) return "duplicate";
+      // A job in this transaction: the event is never processed again, so the alert must survive.
+      // Once per adjustment: a later update of the same one is no news.
+      await enqueueJobOnceIn(tx, "billing-notify", {
+        dedupeKey: `billing-notify:${notice.jobType}`,
+        payload: { operator: { ...notice } },
+      });
+      await markProcessed(tx, event.eventId);
+      return "recorded";
+    });
+  return recordOnly(
+    db,
+    event.eventId,
+    RECORDED_EVENTS.has(event.eventType) ? "recorded" : "ignored"
+  );
+}
+
+/** Marks an event processed that changes nothing. */
+function recordOnly(db: PrismaClient, eventId: string, result: string): Promise<string> {
   return db.$transaction(async (tx) => {
-    if (!(await claim(tx, event.eventId))) return "duplicate";
-    await markProcessed(tx, event.eventId);
-    return RECORDED_EVENTS.has(event.eventType) ? "recorded" : "ignored";
+    if (!(await claim(tx, eventId))) return "duplicate";
+    await markProcessed(tx, eventId);
+    return result;
   });
 }
 
@@ -160,11 +207,7 @@ async function linkCustomer(
     ? await db.org.findUnique({ where: { id: orgId }, select: { id: true } })
     : null;
   if (!org || !txn.customerId) {
-    return db.$transaction(async (tx) => {
-      if (!(await claim(tx, eventId))) return "duplicate";
-      await markProcessed(tx, eventId);
-      return "recorded";
-    });
+    return recordOnly(db, eventId, "recorded");
   }
   const customerId = txn.customerId;
   return withOrg(db, org.id).$transaction(async (tx) => {

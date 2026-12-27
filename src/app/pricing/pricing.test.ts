@@ -112,6 +112,7 @@ describe("pricing questions", () => {
     expect(FAQ.map((f) => f.id)).toEqual([
       "free",
       "limits",
+      "allowances",
       "repo",
       "cancel",
       "self-hosting",
