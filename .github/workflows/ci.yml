@@ -12,9 +12,9 @@ on:
       - package.json
       - package-lock.json
   # A PR changing only package.json/package-lock.json (a dependency bump) skips the PR run
-  # above, so these files are checked again on main after the merge.
+  # above, so Dependabot's branches are checked when they are pushed, and main after the merge.
   push:
-    branches: [main]
+    branches: [main, "dependabot/**"]
     paths:
       - package.json
       - package-lock.json
