@@ -19,6 +19,7 @@ import {
 } from "./layout";
 import {
   advisoryCount,
+  backlogNote,
   editionNote,
   restCount,
   type BulletinView,
@@ -155,6 +156,7 @@ export function renderBulletinEmail(view: BulletinView, links: EmailLinks): Rend
   const detailsUrl = (item: BulletinViewItem) => bulletinPageUrl(links, view.id, item.itemId);
   const rest = restCount(view);
   const note = editionNote(view);
+  const backlog = backlogNote(view);
 
   const actHtml = `${sectionHeading(t.act_title, view.act.length)}
 ${
@@ -176,7 +178,7 @@ ${view.know.map((item) => knowRow(item, t, view.language, detailsUrl(item))).joi
   // Alert lists hold one line per package; the sentences count the advisories behind them.
   // New ones are this week's news; a first scan's backlog gets its own calm line.
   if (view.alerts.length > 0) footerLines.push(t.alerts_line(advisoryCount(view.alerts)));
-  if (view.backlogAlerts.length > 0)
+  if (view.backlogAlerts.length > 0 && !backlog)
     footerLines.push(t.backlog_line(advisoryCount(view.backlogAlerts)));
   if (view.baseImageAlerts?.length)
     footerLines.push(
@@ -196,7 +198,7 @@ ${view.know.map((item) => knowRow(item, t, view.language, detailsUrl(item))).joi
       : undefined,
     assetBaseUrl: links.baseUrl,
     body: `<div class="b-muted" style="font-size:13px;color:${C.muted};margin:0 0 8px;">${esc(kickerLine(view, t))}</div>
-${view.summary ? `<p class="b-text" style="font-size:17px;line-height:1.5;margin:0;font-weight:500;color:${C.text};">${esc(view.summary)}</p>` : ""}${note ? `\n<p class="b-muted" style="font-size:13px;line-height:1.5;margin:10px 0 0;color:${C.muted};">${esc(note)}</p>` : ""}
+${view.summary ? `<p class="b-text" style="font-size:17px;line-height:1.5;margin:0;font-weight:500;color:${C.text};">${esc(view.summary)}</p>` : ""}${backlog ? `\n<p class="b-text" style="font-size:15px;line-height:1.5;margin:10px 0 0;color:${C.text};">${esc(backlog)}</p>` : ""}${note ? `\n<p class="b-muted" style="font-size:13px;line-height:1.5;margin:10px 0 0;color:${C.muted};">${esc(note)}</p>` : ""}
 ${actHtml}
 ${knowHtml}
 ${restHtml}`,
@@ -204,6 +206,7 @@ ${restHtml}`,
 
   const textParts: string[] = [kickerLine(view, t), ""];
   if (view.summary) textParts.push(view.summary, "");
+  if (backlog) textParts.push(backlog, "");
   if (note) textParts.push(note, "");
   textParts.push(caps(t.act_title), "");
   if (view.act.length === 0) textParts.push(t.nothing_to_do, "");
