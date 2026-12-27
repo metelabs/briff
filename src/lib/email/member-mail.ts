@@ -126,6 +126,9 @@ async function settle(
   outcome: "sent" | "failed" | "skipped"
 ) {
   await withOrg(db, orgId).$transaction(async (tx) => {
+    // Two last jobs ending together must not each count the other as still open.
+    if (bulletinId)
+      await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`member-mail:${bulletinId}`}))`;
     await tx.job.updateMany({ where: { id: jobId }, data: { payload: { orgId, userId, kind } } });
     if (!bulletinId) return;
     const undelivered = { id: bulletinId, emailStatus: "sent" as const, emailSentAt: null };
