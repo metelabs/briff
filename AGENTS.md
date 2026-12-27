@@ -155,7 +155,8 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   Actions call `auth.api.*` directly and skip Better Auth's limiter; sign-ins also per IP and account.
   Always pass `authHeaders()` to `auth.api.*`, never bare `headers()`: behind Cloudflare `X-Real-IP` is a
   shared edge address, and `src/lib/client-ip.ts` resolves the visitor. `orgRecipients` drops members
-  unverified 7 days after sign-up (`receivesDelivery`). A delivery address other than the account's is
+  unverified 7 days after sign-up (`receivesDelivery`); `verify-reminder` (daily 09:00 UTC, `src/lib/auth/verify-reminder.ts`)
+  mails them a fresh link from day 3 and on day 6 (`User.verifyRemindedAt`, taken before the send), then nothing. A delivery address other than the account's is
   used only after the link sent to it was confirmed (`User.deliveryEmailVerifiedAt`; always read the
   address through `deliveryAddress`). Bulletin emails carry `List-Unsubscribe` (one-click POST to
   `/api/unsubscribe`) and a footer link; both set `OrgMember.bulletinEmail` off, which only
@@ -418,7 +419,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 ## Worker and jobs
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`, `first-bulletin`,
-  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check`, `verify-reminder` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
 - The bulletin run sends no mail itself: `deliverBulletin` moves the edition to `sent` and, in the same transaction,
   queues one `member-mail` job per member (and the target jobs). Only the run that moves the status queues, so a second
   worker or a rerun never mails an edition twice; `emailSentAt` is set by the first mail that goes out.

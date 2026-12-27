@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 
-import { getAuth, RESET_PASSWORD_PATH, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { getAuth, RESET_PASSWORD_PATH } from "@/lib/auth/auth";
+import { VERIFIED_CALLBACK } from "@/lib/auth/verify-link";
 import { authHeaders } from "@/lib/auth/request-headers";
 import { withInviteSignup } from "@/lib/auth/invite-signup";
 import { ORG_COOKIE } from "@/lib/auth/session";

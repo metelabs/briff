@@ -11,6 +11,7 @@ import { log } from "@/lib/log";
 import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
+import { VERIFIED_CALLBACK, VERIFY_LINK_SECONDS } from "./verify-link";
 import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
 import { emailChangeVoided } from "./pending-email-change";
@@ -24,7 +25,6 @@ import {
 
 /** Where Better Auth sends the browser after an email link; relative to BETTER_AUTH_URL. */
 export const RESET_PASSWORD_PATH = "/reset-password";
-export const VERIFIED_CALLBACK = "/settings?verified=1";
 
 function createAuth() {
   const env = getEnv();
@@ -94,7 +94,7 @@ function createAuth() {
       // The link proves the address, not who chose the password: whoever opens it signs in with
       // the password (or resets it, which ends every session of someone who signed up first).
       autoSignInAfterVerification: false,
-      expiresIn: 24 * 3600,
+      expiresIn: VERIFY_LINK_SECONDS,
       sendVerificationEmail: async ({ user, url }) => {
         await sendVerificationEmailTo(db, user, url);
       },

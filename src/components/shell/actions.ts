@@ -6,7 +6,8 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { getAuth, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
+import { VERIFIED_CALLBACK } from "@/lib/auth/verify-link";
 import { authHeaders } from "@/lib/auth/request-headers";
 import { ORG_COOKIE, requireOrgContext } from "@/lib/auth/session";
 import { log } from "@/lib/log";

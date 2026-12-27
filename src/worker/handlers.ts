@@ -2,6 +2,7 @@ import { opsAlert } from "@/lib/ops/alert-job";
 import { refreshRuntimeLifecycle } from "@/lib/runtime-eol-catalog";
 
 import { baseImageScan } from "@/security/base-images";
+import { verifyReminder } from "@/lib/auth/verify-reminder";
 import { billingCheck, billingNotify } from "@/lib/billing/jobs";
 import { deliverTarget } from "@/lib/delivery-targets/deliver";
 import { memberMail } from "@/lib/email/member-mail";
@@ -41,4 +42,5 @@ export const handlers: Record<JobType, JobHandler> = {
   "deliver-target": deliverTarget,
   "member-mail": memberMail,
   "scan-check": scanCheck,
+  "verify-reminder": verifyReminder,
 };

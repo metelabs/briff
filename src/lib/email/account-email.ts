@@ -90,6 +90,23 @@ export function renderVerificationEmail(
   });
 }
 
+/** To an account whose bulletins and alerts end on `stopsOn` (delivery-rule.ts). */
+export function renderVerifyReminderEmail(
+  url: string,
+  stopsOn: string,
+  instanceUrl?: string
+): RenderedEmail {
+  return accountEmail({
+    subject: "Briff · verify your email to keep getting alerts",
+    heading: "Verify your email address",
+    lead: `This address was never confirmed. Without that, Briff stops sending bulletins and security alerts to it on ${stopsOn}.`,
+    action: "Verify email address",
+    url,
+    note: "The link expires in 24 hours; the banner in Briff sends a new one.",
+    instanceUrl,
+  });
+}
+
 /** To the current address when a change to another one was asked for; the button resets the password. */
 export function renderEmailChangeNotice(newEmail: string, instanceUrl: string): RenderedEmail {
   return accountEmail({

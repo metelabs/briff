@@ -20,6 +20,8 @@ model User {
   name          String
   email         String      @unique
   emailVerified Boolean     @default(false)
+  // The latest reminder that emails stop without verification (src/lib/auth/verify-reminder.ts).
+  verifyRemindedAt DateTime?
   image         String?
   // Bulletin language (en; tr strings are kept but unused) and an optional delivery
   // address (defaults to email), used only once a link sent to it was opened.
