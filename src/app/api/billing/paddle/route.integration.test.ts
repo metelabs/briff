@@ -377,7 +377,7 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     const db = getDb();
     const jobs = await db.job.findMany({
       where: { type: "billing-notify", dedupeKey: { contains: `evt_${suffix}_adj` } },
-      orderBy: { createdAt: "asc" },
+      orderBy: { dedupeKey: "asc" },
     });
     const run = (payload: (typeof jobs)[number]["payload"]) =>
       billingNotify({ db, log, jobId: "j", payload, heartbeat: async () => {} });
