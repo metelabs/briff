@@ -291,8 +291,10 @@ export function alertGroupsOf(
         severities.set(label, (severities.get(label) ?? 0) + 1);
       }
       const direct = [...g.directRepos].sort();
-      const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r)).sort();
       const malware = [...g.malwareRepos].sort();
+      // Removing it is a malware repo's only step: no upgrade next to it.
+      const clean = (repo: string) => !g.malwareRepos.has(repo);
+      const transitive = [...g.allRepos].filter((r) => !g.directRepos.has(r) && clean(r)).sort();
       const fixes: AlertFixLine[] = [
         ...(malware.length > 0
           ? [{ repos: malware, command: null, text: wording.malware, installs: [] }]
@@ -300,9 +302,9 @@ export function alertGroupsOf(
         ...directFixes(
           packageName,
           g.ecosystem,
-          direct,
-          g.repoFixes,
-          [...g.unknownRepos].sort(),
+          direct.filter(clean),
+          g.repoFixes.filter((f) => clean(f.repo)),
+          [...g.unknownRepos].filter(clean).sort(),
           advisories.map((a) => a.fallback),
           g.installedKnown,
           wording
@@ -329,8 +331,6 @@ export function alertGroupsOf(
             ]
           : []),
       ];
-      const shownFixes =
-        malware.length > 0 ? fixes.filter((f) => f.text !== wording.noLineFix) : fixes;
       return {
         packageName,
         ...(g.ecosystem && g.ecosystem !== "npm" ? { ecosystem: g.ecosystem } : {}),
@@ -343,7 +343,7 @@ export function alertGroupsOf(
           aliases,
         })),
         repos: [...g.allRepos].sort(),
-        fixes: shownFixes,
+        fixes,
       };
     })
     .sort(

@@ -275,6 +275,29 @@ describe("alertGroupsOf for PyPI", () => {
 });
 
 describe("alertGroupsOf with a malicious release", () => {
+  it("offers those repos no upgrade and leaves the other repos their own line", () => {
+    const [g] = alertGroupsOf(
+      [
+        row("acme/shop", "evil", "MAL-2026-1", {
+          installed: ["1.0.1"],
+          direct: true,
+          affected: range("1.0.2"),
+        }),
+        row("acme/tool", "evil", "MAL-2026-1", { installed: ["1.0.1"], direct: false }),
+        row("acme/api", "evil", "GHSA-1", {
+          installed: ["0.9.0"],
+          direct: true,
+          affected: [{ type: "SEMVER", events: [{ introduced: "0" }] }],
+        }),
+      ],
+      wording
+    );
+    expect(g.fixes.map((f) => [f.repos, f.command, f.text])).toEqual([
+      [["acme/shop", "acme/tool"], null, "malicious release"],
+      [["acme/api"], null, "no fix on the installed release line"],
+    ]);
+  });
+
   it("says to remove it first, in place of a missing fix", () => {
     const [g] = alertGroupsOf(
       [
