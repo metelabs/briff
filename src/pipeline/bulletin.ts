@@ -1215,6 +1215,9 @@ const RUN_SOMETHING =
  * own package at a version the item released, and a sentence that starts like a step or a condition
  * and never mentions running anything. A dropped action falls back to the derived one, so a wrong
  * refusal costs a specific sentence and nothing else.
+ *
+ * What holds without exception is that text shown as a command (`isCommand`) is the derived one or
+ * such an install. The sentence filter is a second layer: no word list proves free prose harmless.
  */
 export function safeModelAction(
   text: string,
