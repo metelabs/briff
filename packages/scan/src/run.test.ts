@@ -181,6 +181,27 @@ describe("briff-scan run", () => {
     expect(named.out[0]).toMatch(/1 repos/);
   });
 
+  it("says which files it could not read and tells Briff how many", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-scan-broken-"));
+    try {
+      await writeFile(path.join(dir, "package-lock.json"), "{ broken");
+      const alone = await cli(["--token", "brf_x"], {}, dir);
+      expect(alone.code).toBe(1);
+      expect(alone.requests).toEqual([]);
+      expect(alone.err[0]).toMatch(/^skip package-lock\.json: /);
+      expect(alone.err[1]).toContain("1 file could not be read and nothing else was found");
+
+      await writeFile(path.join(dir, ".nvmrc"), "22");
+      const partial = await cli(["--token", "brf_x"], {}, dir);
+      expect(partial.code).toBe(0);
+      expect(partial.requests[0].body.repos).toMatchObject([{ skippedFiles: 1 }]);
+      expect(JSON.stringify(partial.requests[0].body)).not.toContain("package-lock.json");
+      expect(partial.err[1]).toContain("1 file could not be read, so Briff may miss advisories");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("exits 2 with a hint on a usage error and 1 when the upload fails", async () => {
     const usage = await cli([], {}, site);
     expect(usage.code).toBe(2);

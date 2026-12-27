@@ -433,8 +433,8 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   security-scan keeps the alerts pending and fails, so it runs again soon.
 - scan-check (`src/lib/scan/coverage.ts`, daily 03:20 UTC): queues an unforced github-scan per installation
   (an unmoved head confirms the snapshot and moves `lastScannedAt`; a missed webhook is caught), then, 4 h later in its own
-  follow-up job, emails each org once about included repos that are no longer scanned (`scanGap`, `scan-gap.ts`: App suspended,
-  incomplete read in `Repo.scanIssue`, or no scan for 8 days). `Repo.scanGapNotifiedAt` keeps it to one
+  follow-up job, emails each org once about included repos that are not fully scanned (`scanGap`, `scan-gap.ts`: App suspended,
+  incomplete read in `Repo.scanIssue`, which briff-scan reports as `skippedFiles`, or no scan for 8 days). `Repo.scanGapNotifiedAt` keeps it to one
   email per gap; the next complete scan clears both. Repos shows the same reason instead of "No new advisories".
 - deliver-target (docs/INTEGRATIONS.md): `deliverBulletin` and the security-scan email pass (after an email went out
   for new critical/high alerts) enqueue one job per matching enabled target with `enqueueJobOnce` (dedupe key

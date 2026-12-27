@@ -68,6 +68,8 @@ export const scanRepoSchema = z.object({
   // Optional: scanners from before runtime detection omit it, and then the
   // repo's stored runtimes are left as they are.
   runtimes: z.array(scanRuntimeSchema).max(1000).optional(),
+  // Lockfiles and runtime files the scanner found but could not read.
+  skippedFiles: z.number().int().min(0).max(1_000_000).optional(),
 });
 
 export const scanBodySchema = z.object({

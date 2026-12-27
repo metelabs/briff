@@ -23,6 +23,8 @@ export interface ScanRepoPayload {
   ecosystem: "npm";
   dependencies: LockedDependency[];
   runtimes: DetectedRuntime[];
+  /** Files that could not be read; absent when all were. Their names stay on this machine. */
+  skippedFiles?: number;
 }
 
 export type CollectMode =
@@ -39,10 +41,15 @@ interface FileGroup {
 async function readGroup(
   group: FileGroup,
   root: string,
-  warn: (message: string) => void,
+  onSkip: (message: string) => void,
   read?: ReadText,
   manifestPaths: readonly string[] = [...group.runtimeFiles, ...group.lockfiles].map((f) => f.path)
 ): Promise<ScanRepoPayload | null> {
+  let skippedFiles = 0;
+  const warn = (message: string) => {
+    skippedFiles++;
+    onSkip(message);
+  };
   const lists: LockedDependency[][] = [];
   const groupedRead = new Set<string>();
   for (const lockfile of group.lockfiles) {
@@ -85,7 +92,14 @@ async function readGroup(
   const dependencies = mergeDependencies(lists);
   const runtimes = mergeRuntimes(runtimeLists);
   if (dependencies.length === 0 && runtimes.length === 0) return null;
-  return { name: group.name, path: group.name, ecosystem: "npm", dependencies, runtimes };
+  return {
+    name: group.name,
+    path: group.name,
+    ecosystem: "npm",
+    dependencies,
+    runtimes,
+    ...(skippedFiles > 0 && { skippedFiles }),
+  };
 }
 
 /**
