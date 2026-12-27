@@ -131,7 +131,7 @@ export function RepoList({ rows }: { rows: RepoListRow[] }) {
                   </span>
                 </Tooltip>
               ) : r.scanGap ? (
-                <span className="text-fg-muted">Unknown until the next scan</span>
+                <span className="text-fg-muted">Unknown</span>
               ) : (
                 <span className="text-ok font-medium">No new advisories</span>
               )}
