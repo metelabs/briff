@@ -159,7 +159,7 @@ export async function scanInstallation(args: {
     (
       await scoped.repo.findMany({
         where: { source: "github", name: { in: repos.map((r) => r.full_name) } },
-        select: { name: true, githubHeadSha: true, githubInstallationId: true },
+        select: { name: true, githubHeadSha: true, githubInstallationId: true, scanIssue: true },
       })
     ).map((r) => [r.name, r])
   );
@@ -192,7 +192,9 @@ export async function scanInstallation(args: {
       if (
         !payload.force &&
         stored?.githubHeadSha === head.commitSha &&
-        stored.githubInstallationId === row.id
+        stored.githubInstallationId === row.id &&
+        // What could not be read is tried again, not confirmed.
+        stored.scanIssue === null
       ) {
         counts.unchanged++;
         unchanged.push(repo.full_name);
@@ -300,7 +302,7 @@ export async function scanInstallation(args: {
   if (unchanged.length > 0)
     await scoped.repo.updateMany({
       where: { source: "github", name: { in: unchanged } },
-      data: { lastScannedAt: now, scanIssue: null, scanGapNotifiedAt: null },
+      data: { lastScannedAt: now, scanGapNotifiedAt: null },
     });
   for (const [name, scanIssue] of incomplete)
     await scoped.repo.updateMany({ where: { source: "github", name }, data: { scanIssue } });

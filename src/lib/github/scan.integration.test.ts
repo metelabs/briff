@@ -215,7 +215,7 @@ describe.skipIf(!url)("GitHub App scan against Postgres", () => {
     // A gap was reported meanwhile; the confirming scan below closes it.
     const before = new Date(Date.now() - 9 * 86_400_000);
     await withOrg(db, appOrg).repo.updateMany({
-      data: { lastScannedAt: before, scanIssue: "x", scanGapNotifiedAt: before },
+      data: { lastScannedAt: before, scanGapNotifiedAt: before },
     });
 
     // Unchanged head: nothing fetched beyond the branch.
@@ -234,6 +234,20 @@ describe.skipIf(!url)("GitHub App scan against Postgres", () => {
     const confirmed = await withOrg(db, appOrg).repo.findFirstOrThrow({});
     expect(confirmed).toMatchObject({ scanIssue: null, scanGapNotifiedAt: null });
     expect(confirmed.lastScannedAt!.getTime()).toBeGreaterThan(before.getTime());
+
+    // Something could not be read last time: the same head is read again, not confirmed.
+    await withOrg(db, appOrg).repo.updateMany({ data: { scanIssue: "x" } });
+    const retried = await scanInstallation({
+      db,
+      http: fakeGithub([]),
+      config,
+      payload: { installationId },
+      scanId: "app-3",
+      log,
+      heartbeat: async () => {},
+    });
+    expect(retried).toMatchObject({ counts: { unchanged: 0, ingested: 1 } });
+    expect((await withOrg(db, appOrg).repo.findFirstOrThrow({})).scanIssue).toBeNull();
   });
 
   it("is the same record as an Action upload of the repo, and removal only takes app repos", async () => {
