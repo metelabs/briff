@@ -76,7 +76,7 @@ src/pipeline/            triage-items, weekly-bulletin (selection, synthesis, as
 src/llm/                 Anthropic client (structured output + zod), fake client, prompt loader, pricing.ts (USD per
                          model, estimateUsd over Run.tokens; unknown models cost 0, "unpriced")
 src/llm/prompts/*.md     versioned prompts (`<!-- version: x-vN -->` first line); bump the version on edit
-                         (synthesis is at `synthesis-v8`: text describes its own ref; action is a command or covers every affected repo; a security headline names `fix_versions`;
+                         (synthesis is at `synthesis-v9`: text describes its own ref; action is a command or covers every affected repo; a security headline names `fix_versions`;
                          repo names are aliases, see `src/llm/pseudonym.ts`)
 src/lib/email/           mailer (nodemailer, SMTP relay), templates (bulletin, alerts, urgent, test), layout
 src/worker/              worker entry, runner, scheduler, handler registry
@@ -237,7 +237,11 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
 - Act actions (`chooseAction`, synthesis-v5): a security must-act item with a derived action always
   uses it; a model command loses to a derived command; a model sentence that names only some of the
   item's affected repos (`namesRepoSubset`, full name or last path segment) falls back to the
-  derived action, else the must-act fallback.
+  derived action, else the must-act fallback. Before that `safeModelAction` drops a model command that
+  is neither the derived one nor an install of the item's own package at a version it released
+  (release notes are written by third parties, and an action is there to be copied into a terminal),
+  and any sentence that does not start like a step or a condition or that mentions running something.
+  The guarantee is about text rendered as a command (`isCommand`); the sentence filter is best effort.
 - Repo names never reach the LLM (docs/PRIVACY.md): every request that carries them goes through
   `repoAliases` (`src/llm/pseudonym.ts`): structured repo fields become `repo-N` (code-point order of
   the request's names), free text (`suggested_action`, profile text) is rewritten whole-token, and the
@@ -521,7 +525,8 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   - `deliveredAt` is set once an email covered the alert (SMTP missing or failing → retried next run;
     stale ones are dropped). Nothing is sent twice.
 - triage-items: matched, untriaged items published in the last 14 days, reached through an
-  included repo (or stack-wide), up to 400 per run, 20 per Haiku request, all requests in one
+  included repo (or stack-wide), up to 400 per run, one Haiku request per source (at most 20 items, so a
+  feed cannot influence how another one is classified), all requests in one
   Message Batch. One `ItemTriage` per
   item (global). Pre-release titles and titles carrying a bare 40-hex commit sha (monorepo CI
   tags, reason `sha-tag`) get a rule-based `minor` row without an LLM call
@@ -710,7 +715,7 @@ like, and this section says how a review reports deviations from them.
 - Owner-only actions (invite, resend, revoke, change role, remove member, rename, delete org) check the role on the server inside the membership transaction; a check only in the page or UI is a finding, and so is any path that lets the last owner be removed, demoted or leave. `scripts/smoke.sh` is outside this rule (Conventions: it uses `psql` against its own throw-away stack). A new tenant table that does not cascade from `Org` is a finding (`org-data.integration.test.ts` must cover it).
 - Fix commands and derived actions never recommend a higher major than the installed release line. A command or sentence that crosses the line is a finding, with one exception: An end-of-life line gets the EOL sentence, which names the lowest supported line; that is the only derived action allowed to name a higher major, and it is worded as a migration, not a fix command. (`src/pipeline/runtime-fixes.ts`, "node 18 is end-of-life and will not get this fix; move to 22.23.4 or later"; an EOL line has no fix on its own major, so naming the supported line is the only truthful action.) An EOL sentence in command form (`npm i ...`, a `FROM`/image tag, "set node X") is a finding.
 - An item's repos have one source: `BulletinItem.affectedRepos` is the item's `affected_repos` in the synthesis input (match repos in the stream, plus repos with an alert on the item's security package), and `BulletinItem.upgrades` names exactly those repos (`alignUpgrades`; a repo without a version on record reads "installed version unknown"). A path that builds upgrades, actions or lines from another repo list is a finding. A model line or action that names only some of the affected repos is repaired after the alias restore (`completeRepoNames`, `chooseAction`), never stored as written.
-- Model output is accepted only for refs present in the synthesis input; any path where model text adds a URL, a version or a package the input did not contain is a finding.
+- Model output is accepted only for refs present in the synthesis input; any path where model text adds a URL, a version or a package the input did not contain is a finding, and so is model text rendered as a command (`isCommand`) that is neither the derived action nor an install accepted by `safeModelAction`. The sentence filter in it is best effort by design: another wording of a plain sentence that passes is not a finding.
 - Repo names, org names, user data and tokens never reach a prompt: a new LLM input field that can hold a repo name and does not go through `repoAliases` (`src/llm/pseudonym.ts`) is a finding. Only the worker calls the LLM.
 - A security headline names the fix for the installed lines (`fixVersions` / `fix_versions`), not the feed release's version; a change that lets a headline name a release version outside `fixVersions` when that list is not empty is a finding. A line without a safe fix gets "read the advisory" in the command, never a version from another line.
 - Jobs that can run longer than a few minutes must call `ctx.heartbeat()`; a loop that sends email or polls a batch without it is a finding.

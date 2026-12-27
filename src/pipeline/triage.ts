@@ -54,6 +54,24 @@ export function triageInput(batch: TriageCandidate[], today: Date): string {
   });
 }
 
+/**
+ * One request per source, at most TRIAGE_BATCH_SIZE items each: a feed's text can then only
+ * influence how its own items are classified, never another publisher's.
+ */
+export function triageBatches<T extends { sourceId: string }>(candidates: readonly T[]): T[][] {
+  const bySource = new Map<string, T[]>();
+  for (const c of candidates) {
+    const list = bySource.get(c.sourceId);
+    if (list) list.push(c);
+    else bySource.set(c.sourceId, [c]);
+  }
+  return [...bySource.values()].flatMap((items) =>
+    Array.from({ length: Math.ceil(items.length / TRIAGE_BATCH_SIZE) }, (_, i) =>
+      items.slice(i * TRIAGE_BATCH_SIZE, (i + 1) * TRIAGE_BATCH_SIZE)
+    )
+  );
+}
+
 type TriageOutput = ReturnType<typeof triageOutputSchema.parse>;
 
 export function triageRequest(
@@ -179,6 +197,7 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
       url: true,
       rawText: true,
       publishedAt: true,
+      sourceId: true,
       source: { select: { name: true } },
       // System read across orgs: which repos pulled the item in, to skip excluded-only items.
       matches: { select: { reason: true, score: true, repoIds: true }, orderBy: { score: "desc" } },
@@ -238,8 +257,9 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
     return { counts };
   }
 
-  const candidates: TriageCandidate[] = toClassify.map((r) => ({
+  const candidates = toClassify.map((r) => ({
     id: r.id,
+    sourceId: r.sourceId,
     title: r.title,
     url: r.url,
     rawText: r.rawText,
@@ -250,11 +270,8 @@ export async function triageItems({ db, log, heartbeat }: JobContext): Promise<J
   const prompt = loadPrompt("triage");
   const urgent: UrgentCandidate[] = [];
 
-  // Every request of 20 items goes into one Message Batch (or one call each without batching).
-  const batches: TriageCandidate[][] = [];
-  for (let i = 0; i < candidates.length; i += TRIAGE_BATCH_SIZE) {
-    batches.push(candidates.slice(i, i + TRIAGE_BATCH_SIZE));
-  }
+  // Every request goes into one Message Batch (or one call each without batching).
+  const batches = triageBatches(candidates);
   counts.batches = batches.length;
   const { entries, batch: billedAsBatch } = await jsonMany(
     llm.client,

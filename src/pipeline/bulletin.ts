@@ -1179,6 +1179,71 @@ export function isCommand(action: string): boolean {
   return COMMAND.test(action.trim()) || /^pin [\w.-]+\/[\w.-]+ to \S+/.test(action.trim());
 }
 
+/** Install commands a model may write, and how each names a package at a version. */
+const INSTALLS: readonly { prefix: RegExp; target: (pkg: string, version: string) => string[] }[] =
+  [
+    {
+      prefix:
+        /^(?:npm (?:i|install)|pnpm (?:add|up|update)|yarn (?:add|up|upgrade)|bun add)(?: (?:-D|--save-dev|--dev|-W|-w))* /,
+      target: (pkg, v) => [`${pkg}@${v}`],
+    },
+    { prefix: /^(?:pip install|uv add(?: --dev)?) /, target: (pkg, v) => [`${pkg}==${v}`] },
+    { prefix: /^poetry add /, target: (pkg, v) => [`${pkg}@${v}`, `${pkg}==${v}`] },
+    {
+      prefix: /^composer require(?: --dev)? /,
+      target: (pkg, v) => [`${pkg}:^${v}`, `${pkg}:${v}`],
+    },
+    { prefix: /^go get /, target: (pkg, v) => [`${pkg}@v${v}`] },
+    { prefix: /^cargo update -p /, target: (pkg, v) => [`${pkg} --precise ${v}`] },
+  ];
+
+/** How a sentence may start: a condition ("until the stable SDK ships") or a step that is not a command. */
+const PHRASE_START =
+  /^(?:after|also|as|at|before|by|during|for|from|if|in|no|none|not|nothing|on|once|only|or|since|the|this|to|unless|until|when|whenever|where|while|with|without|add|adjust|adopt|allow|apply|audit|avoid|budget|bump|change|check|choose|compare|confirm|consider|decide|disable|do|drop|enable|evaluate|expect|finish|fix|follow|ignore|keep|look|make sure|migrate|monitor|move|pin|plan|prepare|raise|read|rebuild|redeploy|regenerate|remove|rename|renew|replace|review|rotate|schedule|see|set|skip|stay|stop|submit|switch|test|try|update|upgrade|use|verify|wait|watch)\b/i;
+
+/** An option, a shell operator or path, or a program given something to run or fetch. */
+const COMMAND_IN_TEXT =
+  /(?:^|\s)--?[A-Za-z]|&&|\||\$\(|(?:^|\s)(?:~|\.{1,2})?\/\w|(?:^|\s)(?:~|\.{1,2})\/|\b(?:command|commands|run|execute|terminal|shell)\b[^.]*:\s*\S|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|rm|chmod|chown|(?:ba|z)?sh|powershell|pwsh|iex)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go|gem|apt|apt-get)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S|\b(?:python3?|node|deno|perl|ruby|php)\s+\S+\.\w+/;
+
+/** Words that hand the reader something to run, however the sentence is built around them. */
+const RUN_SOMETHING =
+  /\b(?:run|execute|executing|exec|invoke|launch|type|paste|enter|command|commands|terminal|shell|console|prompt|script|scripts|one-liner)\b/i;
+
+/**
+ * Model text that may stand as an action. Its source is a release note anyone can write, and an
+ * action is there to be copied into a terminal, so only two forms pass: an install of the item's
+ * own package at a version the item released, and a sentence that starts like a step or a condition
+ * and never mentions running anything. A dropped action falls back to the derived one, so a wrong
+ * refusal costs a specific sentence and nothing else.
+ *
+ * What holds without exception is that text shown as a command (`isCommand`) is the derived one or
+ * such an install. The sentence filter is a second layer: no word list proves free prose harmless.
+ */
+export function safeModelAction(
+  text: string,
+  c: Pick<Candidate, "matchReason" | "sourceKind" | "title" | "folded">
+): string {
+  const pkg = releasePackage(c);
+  if (pkg) {
+    const command = text.replace(/ \([\w./@, -]+\)$/, "");
+    const versions = releaseVersionsOf(c, pkg);
+    for (const { prefix, target } of INSTALLS) {
+      const start = prefix.exec(command);
+      if (!start) continue;
+      const named = command.slice(start[0].length);
+      if (versions.some((v) => target(pkg, v).includes(named))) return text;
+    }
+  }
+  const prose =
+    PHRASE_START.test(text) &&
+    // The By repo view splits on it and shows each part that looks like a command as one.
+    !text.includes("·") &&
+    !isCommand(text) &&
+    !COMMAND_IN_TEXT.test(text) &&
+    !RUN_SOMETHING.test(text);
+  return prose ? text : "";
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1395,6 +1460,11 @@ export function assembleBulletin(
     const text = modelText(c, headline, line, refMismatches);
     return { ...text, line: completeRepoNames(text.line, c.affectedRepos, alsoAffected) };
   };
+  const actionText = (c: SelectedCandidate, text: string, max: number) => {
+    const cleaned = clean(text, max);
+    // Repeating the derived command is fine whatever its form.
+    return cleaned === c.suggestedAction ? cleaned : safeModelAction(cleaned, c);
+  };
   const byRef = new Map(selected.map((c, i) => [i + 1, c]));
   const used = new Set<string>();
   const take = (ref: number): SelectedCandidate | null => {
@@ -1407,7 +1477,7 @@ export function assembleBulletin(
   for (const e of output.act) {
     const c = take(e.ref);
     if (!c) continue;
-    const action = chooseAction(clean(e.action, 300), c, fallbackAction);
+    const action = chooseAction(actionText(c, e.action, 300), c, fallbackAction);
     if (!action) continue;
     used.add(c.itemId);
     act.push({
@@ -1425,7 +1495,7 @@ export function assembleBulletin(
       act.push({
         ...draft(c, "act", {
           ...textOf(c, e.headline, e.line),
-          action: chooseAction(clean(e.what_to_do.note, 300), c, fallbackAction),
+          action: chooseAction(actionText(c, e.what_to_do.note, 300), c, fallbackAction),
         }),
         mustAct: true,
       });
@@ -1434,7 +1504,7 @@ export function assembleBulletin(
     know.push(
       draft(c, "know", {
         ...textOf(c, e.headline, e.line),
-        action: clean(e.what_to_do.note, 200),
+        action: actionText(c, e.what_to_do.note, 200),
         todo: e.what_to_do.kind,
       })
     );
