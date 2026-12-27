@@ -89,6 +89,32 @@ describe.skipIf(!url)("runner and job locks against Postgres", () => {
     expect(await claimedIds()).toContain(bulletin.id);
   });
 
+  it("claims triage only once a running collect has matched its items to every org", async () => {
+    const triage = await enqueueJob(db, "triage-items", {
+      dedupeKey: `${key}-c-triage`,
+      runAfter: new Date(0),
+    });
+    const collect = await enqueueJob(db, "collect-sources", { dedupeKey: `${key}-c-collect` });
+    await db.job.updateMany({
+      where: { type: "collect-sources", status: "running" },
+      data: { status: "succeeded" },
+    });
+    const setCollect = (status: "running" | "succeeded") =>
+      db.job.update({ where: { id: collect.id }, data: { status, lockedAt: new Date() } });
+    const claims = async () => {
+      const ids: string[] = [];
+      for (let job = await claimNextJob(db, "w-c", "model"); job;) {
+        ids.push(job.id);
+        job = await claimNextJob(db, "w-c", "model");
+      }
+      return ids;
+    };
+    await setCollect("running");
+    expect(await claims()).not.toContain(triage.id);
+    await setCollect("succeeded");
+    expect(await claims()).toContain(triage.id);
+  });
+
   it("runs the other jobs while one waits for the model, and each lane only its own", async () => {
     const due = (type: JobType) =>
       enqueueJob(db, type, { dedupeKey: `${key}-lane-${type}`, runAfter: new Date(0) });

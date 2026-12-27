@@ -151,6 +151,9 @@ export interface ClaimedJob {
  * reads the alerts of the full security scan due with it (both Monday 04:00), so it waits for that
  * one; an org's own re-check (another dedupe key) and a failed scan's later retry do not hold it. An
  * org's first bulletin waits for its own scan, retries included: it names what that scan found.
+ * Whatever triages waits for a running collect: it matches new items org by org, and an item triaged
+ * halfway would never reach the orgs matched after that. One that starts later is no problem, since
+ * triage picks its items first.
  */
 export async function claimNextJob(
   db: PrismaClient,
@@ -173,6 +176,9 @@ export async function claimNextJob(
               'security-scan:org:' || ("job"."payload"->>'orgId'),
               'security-scan:org:' || ("job"."payload"->>'orgId') || ':scan')
             AND scan."status" IN ('pending', 'running')))
+        AND NOT ("type" IN ('triage-items', 'first-bulletin') AND EXISTS (
+          SELECT 1 FROM "job" AS collect
+          WHERE collect."type" = 'collect-sources' AND collect."status" = 'running'))
         AND NOT ("type" = 'weekly-bulletin' AND EXISTS (
           SELECT 1 FROM "job" AS scan
           WHERE scan."dedupeKey" = 'security-scan' AND scan."status" IN ('pending', 'running')

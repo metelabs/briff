@@ -625,7 +625,8 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 - The worker process runs two lanes side by side, each one job at a time: `MODEL_JOB_TYPES` (`src/lib/jobs/types.ts`:
   every type that waits for the model, up to an hour per Message Batch) and everything else. A new job type that
   calls the LLM must be added there, or it holds up security alerts. weekly-bulletin is not claimed while the full security-scan
-  due by its time is pending or running (`claimNextJob`), as it reads that scan's alerts. Jobs of different lanes overlap: shared rows need
+  due by its time is pending or running (`claimNextJob`), as it reads that scan's alerts;
+  triage-items and first-bulletin are not claimed while a collect-sources runs, as it matches new items org by org. Jobs of different lanes overlap: shared rows need
   `skipDuplicates`, a transaction or a lock.
 - Each attempt writes a `Run` (status, counts, tokens, error). Failures retry with backoff
   (30s doubling, cap 1h) until `maxAttempts`; jobs locked >30 min are released. Long waits

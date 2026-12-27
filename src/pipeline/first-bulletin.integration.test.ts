@@ -160,11 +160,16 @@ describe.skipIf(!url)("first edition after the first scan", () => {
 
     // Not before the org's first security scan is through, whose findings it names.
     await db.job.update({ where: { id: job.id }, data: { runAfter: new Date(0) } });
+    // A collect another test file left running would hold it back too.
+    await db.job.updateMany({
+      where: { type: "collect-sources", status: "running" },
+      data: { status: "succeeded" },
+    });
     const claimed = async () => {
       const ids: string[] = [];
-      for (let next = await claimNextJob(db, "w-first"); next;) {
+      for (let next = await claimNextJob(db, "w-first", "model"); next;) {
         ids.push(next.id);
-        next = await claimNextJob(db, "w-first");
+        next = await claimNextJob(db, "w-first", "model");
       }
       return ids;
     };
