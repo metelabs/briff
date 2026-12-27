@@ -30,4 +30,19 @@ describe("files built to be expensive", () => {
     });
     expect(result?.dependencies).toHaveLength(30_000);
   });
+
+  it("reports a lockfile with a duplicate section instead of reading part of it", async () => {
+    const warnings: string[] = [];
+    await collectFromFiles(
+      "acme/shop",
+      {
+        "pnpm-lock.yaml":
+          "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\npackages:\n  b@1.0.0: {}\n",
+        "app/pubspec.lock": "packages:\n  a: {}\n  a: {}\n",
+      },
+      { warn: (message) => warnings.push(message) }
+    );
+    expect(warnings).toHaveLength(2);
+    expect(warnings.join()).toContain("unique");
+  });
 });

@@ -1,6 +1,7 @@
 import { posix } from "node:path";
 import { parse } from "yaml";
 import type { LockedDependency } from "./types";
+import { parseYamlLock } from "./yaml-lock";
 
 type Table = Record<string, unknown>;
 const table = (value: unknown): Table =>
@@ -53,7 +54,7 @@ export function parsePubLock(
   const toolFor = (spec: Table) => (workspaceFlutter ? "flutter" : toolOf(spec));
   const owner = `${project}:${toolFor(spec)}`;
   if (lock !== null) {
-    const packages = table(table(parse(lock, { uniqueKeys: false })).packages);
+    const packages = table(table(parseYamlLock(lock)).packages);
     return Object.entries(packages).flatMap(([name, value]) => {
       const entry = table(value);
       const description = entry.description;

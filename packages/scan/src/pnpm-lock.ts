@@ -1,11 +1,6 @@
-import { parse } from "yaml";
-
 import { isNonRegistryVersion, splitNameVersion } from "./package-name";
 import type { LockedDependency } from "./types";
-
-// The duplicate-key check compares every key of a map with all others: minutes for the
-// thousands of packages a workspace lockfile lists.
-const PARSE_OPTIONS = { uniqueKeys: false };
+import { parseYamlLock } from "./yaml-lock";
 
 interface ImporterDependency {
   specifier?: string;
@@ -66,7 +61,7 @@ function importerEntries(deps: ImporterDeps | undefined): [string, string][] {
 
 /** Parses pnpm-lock.yaml, including every workspace importer. */
 export function parsePnpmLock(content: string): LockedDependency[] {
-  const lock = (parse(content, PARSE_OPTIONS) ?? {}) as PnpmLockfile;
+  const lock = (parseYamlLock(content) ?? {}) as PnpmLockfile;
   const major = Number.parseFloat(String(lock.lockfileVersion ?? "9"));
   const legacy = major < 9;
 
