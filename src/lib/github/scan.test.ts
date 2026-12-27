@@ -4,13 +4,13 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import {
-  githubScanKey,
   MAX_BLOB_BYTES,
   MAX_FILES_PER_REPO,
   MAX_REPO_BYTES,
   scannedTreeEntries,
   selectBlobs,
 } from "./scan";
+import { githubScanKey } from "./scan-job";
 
 const tree = JSON.parse(
   readFileSync(path.join(__dirname, "__fixtures__", "vercel-ms", "tree.json"), "utf8")

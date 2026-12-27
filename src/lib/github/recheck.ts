@@ -4,7 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { orgSecurityScanKey } from "@/security/plan";
 
-import { githubScanKeyPrefix } from "./scan";
+import { githubScanKeyPrefix } from "./scan-job";
 
 // "Re-check now" on Alerts: which installations it rescans, and whether its scans are done.
 
