@@ -1179,6 +1179,35 @@ export function isCommand(action: string): boolean {
   return COMMAND.test(action.trim()) || /^pin [\w.-]+\/[\w.-]+ to \S+/.test(action.trim());
 }
 
+const INSTALL_PREFIX =
+  /^(?:npm (?:i|install)|pnpm (?:add|up|update)|yarn (?:add|up|upgrade)|bun (?:add|update)|uv add|poetry add|pip install|composer require|go get|cargo update -p)(?: (?:-D|--save-dev|--dev|-W|-w))* /;
+
+/** A program that runs or fetches code, or a shell operator, anywhere in a sentence. */
+const SHELL_IN_TEXT =
+  /&&|\|\s*\w|\$\(|\b(?:npx|bunx|pnpx|curl|wget|sudo|eval|(?:ba|z)?sh)\s+\S|\b(?:npm|pnpm|yarn|bun|pip3?|uv|poetry|composer|cargo|brew|docker|git|go)\s+(?:i|install|add|get|run|exec|x|dlx|require|pull|clone)\s+\S/;
+
+/**
+ * Model text that may stand as an action. Its source is a release note anyone can write, and an
+ * action is there to be copied into a terminal: a command passes only when it installs the item's
+ * own package at one of the versions the item released, any other command, alone or inside a sentence, gives "".
+ */
+export function safeModelAction(
+  text: string,
+  c: Pick<Candidate, "matchReason" | "sourceKind" | "title" | "folded">
+): string {
+  if (!isCommand(text)) return SHELL_IN_TEXT.test(text) ? "" : text;
+  const pkg = releasePackage(c);
+  const prefix = INSTALL_PREFIX.exec(text);
+  if (!pkg || !prefix) return "";
+  const target = text.slice(prefix[0].length).replace(/ \([\w./@, -]+\)$/, "");
+  const allowed = releaseVersionsOf(c, pkg).flatMap((v) =>
+    prefix[0].startsWith("cargo")
+      ? [`${pkg} --precise ${v}`]
+      : [`${pkg}@${v}`, `${pkg}@v${v}`, `${pkg}:^${v}`, `${pkg}:${v}`, `${pkg}==${v}`]
+  );
+  return allowed.includes(target) ? text : "";
+}
+
 function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -1395,6 +1424,11 @@ export function assembleBulletin(
     const text = modelText(c, headline, line, refMismatches);
     return { ...text, line: completeRepoNames(text.line, c.affectedRepos, alsoAffected) };
   };
+  const actionText = (c: SelectedCandidate, text: string, max: number) => {
+    const cleaned = clean(text, max);
+    // Repeating the derived command is fine whatever its form.
+    return cleaned === c.suggestedAction ? cleaned : safeModelAction(cleaned, c);
+  };
   const byRef = new Map(selected.map((c, i) => [i + 1, c]));
   const used = new Set<string>();
   const take = (ref: number): SelectedCandidate | null => {
@@ -1407,7 +1441,7 @@ export function assembleBulletin(
   for (const e of output.act) {
     const c = take(e.ref);
     if (!c) continue;
-    const action = chooseAction(clean(e.action, 300), c, fallbackAction);
+    const action = chooseAction(actionText(c, e.action, 300), c, fallbackAction);
     if (!action) continue;
     used.add(c.itemId);
     act.push({
@@ -1425,7 +1459,7 @@ export function assembleBulletin(
       act.push({
         ...draft(c, "act", {
           ...textOf(c, e.headline, e.line),
-          action: chooseAction(clean(e.what_to_do.note, 300), c, fallbackAction),
+          action: chooseAction(actionText(c, e.what_to_do.note, 300), c, fallbackAction),
         }),
         mustAct: true,
       });
@@ -1434,7 +1468,7 @@ export function assembleBulletin(
     know.push(
       draft(c, "know", {
         ...textOf(c, e.headline, e.line),
-        action: clean(e.what_to_do.note, 200),
+        action: actionText(c, e.what_to_do.note, 200),
         todo: e.what_to_do.kind,
       })
     );
