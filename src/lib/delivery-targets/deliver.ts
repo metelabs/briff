@@ -29,6 +29,8 @@ import {
   notOnPlanMessage,
   recordDeliveryResult,
   targetsAllowed,
+  openSecret,
+  openUrl,
 } from "./store";
 
 // After a bulletin is delivered and after a same-day alert email, one `deliver-target` job per
@@ -63,6 +65,28 @@ export const safePost: PostFn = async (url, init) => {
 
 export type SendResult =
   { ok: true; status: number } | { ok: false; error: string; retry: boolean };
+
+/** sendToTarget for a stored row: opens its address and signing key first. */
+async function sendToStored(
+  orgId: string,
+  target: { kind: DeliveryTargetKind; url: string; secret: string | null },
+  event: DeliveryEvent,
+  deliveryId: string,
+  post: PostFn
+): Promise<SendResult> {
+  const url = openUrl(orgId, target.url);
+  const key = openSecret(orgId, target.secret);
+  // Never post unsigned because the key is gone: the receiver would refuse it, or worse, not check.
+  if (url === null || !key.ok) {
+    return {
+      ok: false,
+      error:
+        "The stored address can no longer be read (the server's secret changed). Remove this integration and add it again.",
+      retry: false,
+    };
+  }
+  return sendToTarget({ kind: target.kind, url, secret: key.secret }, event, deliveryId, post);
+}
 
 /** One POST to a target. Never throws: refused hosts and 4xx are final, the rest retryable. */
 export async function sendToTarget(
@@ -437,7 +461,7 @@ export async function runDeliverTarget(
   const event = await eventFor(db, payload, target.stream);
   if (!event) return { counts: { empty: 1 } };
 
-  const result = await sendToTarget(target, event, jobId, deps.post);
+  const result = await sendToStored(payload.orgId, target, event, jobId, deps.post);
   const where = { orgId: payload.orgId, targetId: payload.targetId, kind: target.kind };
   try {
     await recordDeliveryResult(db, payload.orgId, payload.targetId, result);
@@ -484,7 +508,7 @@ export async function sendTestDelivery(
     baseUrl: baseUrl(),
     now: new Date(),
   });
-  const result = await sendToTarget(target, event, `test-${randomUUID()}`, post);
+  const result = await sendToStored(args.orgId, target, event, `test-${randomUUID()}`, post);
   await recordDeliveryResult(db, args.orgId, args.id, result);
   return result;
 }

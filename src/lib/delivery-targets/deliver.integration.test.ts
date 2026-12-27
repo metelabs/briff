@@ -21,7 +21,14 @@ import {
   type PostFn,
 } from "./deliver";
 import { signBody } from "./format";
-import { createDeliveryTarget, DeliveryTargetError, setDeliveryTargetEnabled } from "./store";
+import {
+  createDeliveryTarget,
+  DeliveryTargetError,
+  setDeliveryTargetEnabled,
+  deleteDeliveryTarget,
+  listDeliveryTargets,
+  sealStoredTargets,
+} from "./store";
 
 const url = process.env.TEST_DATABASE_URL;
 
@@ -506,5 +513,64 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
     await expect(
       sendTestDelivery(db, { orgId, userId: owner, id: created.id }, capture)
     ).rejects.toThrow(/included in Team/);
+  });
+
+  it("stores addresses and signing keys encrypted, and rewrites the ones from before", async () => {
+    await setPlan("team");
+    const scoped = withOrg(db, orgId);
+    const created = await createDeliveryTarget(db, {
+      orgId,
+      userId: owner,
+      kind: "webhook",
+      url: "https://hooks.example.com/new1",
+      streamId: null,
+      bulletin: true,
+      alert: true,
+    });
+    const old = await rawTarget({
+      kind: "webhook",
+      url: "https://hooks.example.com/old1",
+      secret: "whsec_old",
+    });
+    expect(await sealStoredTargets(db)).toBeGreaterThanOrEqual(1);
+    expect(await sealStoredTargets(db)).toBe(0);
+    const rows = await scoped.deliveryTarget.findMany({ select: { url: true, secret: true } });
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row.url).toMatch(/^enc1:/);
+      expect(row.secret).toMatch(/^enc1:/);
+    }
+    expect((await listDeliveryTargets(db, orgId)).map((t) => t.urlLabel).sort()).toEqual([
+      "hooks.example.com …new1",
+      "hooks.example.com …old1",
+    ]);
+
+    const sent: { url: string; body: string; signature?: string }[] = [];
+    const capture: PostFn = async (url, init) => {
+      sent.push({ url, body: init.body, signature: init.headers["X-Briff-Signature"] });
+      return { status: 204, body: "" };
+    };
+    await sendTestDelivery(db, { orgId, userId: owner, id: created.id }, capture);
+    await sendTestDelivery(db, { orgId, userId: owner, id: old }, capture);
+    expect(sent.map((s) => s.url)).toEqual([
+      "https://hooks.example.com/new1",
+      "https://hooks.example.com/old1",
+    ]);
+    expect(sent[0].signature).toBe(signBody(sent[0].body, created.secret ?? ""));
+    expect(sent[1].signature).toBe(signBody(sent[1].body, "whsec_old"));
+
+    // Another BETTER_AUTH_SECRET: nothing is posted, the owner is told, and can still remove it.
+    vi.stubEnv("BETTER_AUTH_SECRET", "another-synthetic-secret-of-at-least-32-characters");
+    resetEnvCache();
+    const result = await sendTestDelivery(db, { orgId, userId: owner, id: old }, capture);
+    expect(result).toMatchObject({ ok: false, retry: false });
+    expect(sent).toHaveLength(2);
+    const listed = await listDeliveryTargets(db, orgId);
+    expect(listed.find((t) => t.id === old)).toMatchObject({
+      urlLabel: "unreadable address",
+      lastError: expect.stringContaining("add it again"),
+    });
+    await deleteDeliveryTarget(db, { orgId, userId: owner, id: old });
+    expect(await scoped.deliveryTarget.count()).toBe(1);
   });
 });

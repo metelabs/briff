@@ -1,6 +1,7 @@
 import { hostname } from "node:os";
 
 import { getDb } from "@/lib/db/client";
+import { sealStoredTargets } from "@/lib/delivery-targets/store";
 import { getEnv } from "@/lib/env";
 import { enqueueJob, releaseStaleJobs } from "@/lib/jobs/queue";
 import { isJobType, type JobType } from "@/lib/jobs/types";
@@ -33,6 +34,13 @@ async function main(): Promise<void> {
   await initSentry("worker");
   const db = getDb();
   const workerId = `${hostname()}:${process.pid}`;
+  try {
+    const sealed = await sealStoredTargets(db);
+    if (sealed > 0) log.info({ sealed }, "worker: encrypted stored integrations");
+  } catch (err) {
+    // They stay readable as they are; the next start tries again.
+    log.error({ err }, "worker: could not encrypt stored integrations");
+  }
 
   // `--once [types...]`: enqueue the given types, drain the queue, exit. Used for
   // manual runs and verification; the long-running mode is the default.
