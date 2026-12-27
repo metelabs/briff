@@ -8,7 +8,7 @@ import type { JobContext, JobResult } from "@/worker/types";
 
 import { nextBulletinAt } from "./home";
 import { weekStartOf } from "./bulletin";
-import { triageItems } from "./triage";
+import { triageItemsOf } from "./triage";
 import { writeBulletins } from "./weekly";
 
 // Someone who connects a repo on Tuesday should not wait until Monday to see what Briff does.
@@ -55,7 +55,7 @@ export async function firstBulletin(ctx: JobContext): Promise<JobResult> {
   const orgId = payload?.orgId;
   if (typeof orgId !== "string") throw new Error("first-bulletin: payload needs an orgId");
   if (!(await isWaiting(ctx.db, orgId))) return { counts: { skipped: 1 } };
-  const triage = await triageItems(ctx);
+  const triage = await triageItemsOf(ctx, orgId);
   const failed = triage.counts?.batchErrors ?? 0;
   if (failed > 0 && (ctx.attempt ?? 1) < (ctx.maxAttempts ?? 1)) {
     throw new Error(`first-bulletin: ${failed} triage batches failed`);
