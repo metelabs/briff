@@ -279,6 +279,29 @@ describe.skipIf(!url)("org members against Postgres", () => {
     }
   });
 
+  it("asks the hosted service's owners for a verified email before they invite", async () => {
+    const eve = await user("eve", false);
+    const orgId = await orgOf(eve.id, "unverified");
+    const args = { orgId, actorUserId: eve.id, role: "member" as const };
+    const refused = { ok: false, reason: "unverified" };
+    // Self-hosted: allowed, there may be no SMTP to verify with.
+    const first = await invite(orgId, eve.id, `v1-${suffix}@example.com`);
+    vi.stubEnv("BRIFF_CLOUD", "true");
+    resetEnvCache();
+    try {
+      await db.org.update({ where: { id: orgId }, data: { plan: "team" } });
+      expect(await createInvite(db, { ...args, email: `v2-${suffix}@example.com` })).toEqual(
+        refused
+      );
+      expect(await resendInvite(db, { ...args, inviteId: first.inviteId })).toEqual(refused);
+      await db.user.update({ where: { id: eve.id }, data: { emailVerified: true } });
+      expect((await resendInvite(db, { ...args, inviteId: first.inviteId })).ok).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      resetEnvCache();
+    }
+  });
+
   it("only owners invite, change roles, remove and rename", async () => {
     const ada = await user("ada5");
     const bob = await user("bob5");

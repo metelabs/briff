@@ -136,7 +136,8 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   streams, alerts, bulletins, own profile and delivery). Checks run inside the membership
   transaction (per-org advisory lock), never only in the UI; the last owner can never be removed,
   demoted or leave. Invites (`OrgInvite`): sha256 of a 32-byte token, 7 days, one per pending
-  address, 20 sends a day per org (resends included, counted from `OrgEvent`); accepting needs an
+  address, 20 sends a day per org (resends included, counted from `OrgEvent`); on the hosted service the
+  inviting owner needs a verified email (`mayInvite`); accepting needs an
   account with the invited email. An invite sign-up runs inside `withInviteSignup`
   (`src/lib/auth/invite-signup.ts`), so the user hook allows it on a closed instance and joins
   the invite's org instead of creating one. A user left with no org (removed, left, org deleted by

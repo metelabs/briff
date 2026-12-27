@@ -38,6 +38,16 @@ async function isOwner(tx: MembersTx, userId: string): Promise<boolean> {
   return row?.role === "owner";
 }
 
+/**
+ * On the hosted service only a verified address invites: whoever signs up with someone else's
+ * address could otherwise leave a second account of their own in the org its owner takes over
+ * later. A self-hosted instance may have no SMTP to verify with, and its admin knows the people.
+ */
+async function mayInvite(tx: MembersTx, userId: string): Promise<boolean> {
+  if (!isCloud()) return true;
+  return (await tx.orgMember.count({ where: { userId, user: { emailVerified: true } } })) > 0;
+}
+
 async function recordEvent(
   tx: MembersTx,
   orgId: string,
@@ -95,7 +105,7 @@ export type CreateInviteResult =
   | { ok: true; inviteId: string; token: string; email: string; expiresAt: Date }
   | {
       ok: false;
-      reason: "not-owner" | "already-member" | "already-invited" | "rate-limited";
+      reason: "not-owner" | "unverified" | "already-member" | "already-invited" | "rate-limited";
     }
   | { ok: false; reason: "member-limit"; limits: OrgLimits };
 
@@ -141,6 +151,7 @@ export async function createInvite(
   return withOrg(db, args.orgId).$transaction(async (tx): Promise<CreateInviteResult> => {
     await lockMembers(tx, args.orgId);
     if (!(await isOwner(tx, args.actorUserId))) return { ok: false, reason: "not-owner" };
+    if (!(await mayInvite(tx, args.actorUserId))) return { ok: false, reason: "unverified" };
     if ((await tx.orgMember.count({ where: { user: { email } } })) > 0) {
       return { ok: false, reason: "already-member" };
     }
@@ -179,7 +190,13 @@ export type ResendInviteResult =
   | { ok: true; token: string; email: string; role: OrgRole; expiresAt: Date }
   | {
       ok: false;
-      reason: "not-owner" | "not-found" | "already-member" | "already-invited" | "rate-limited";
+      reason:
+        | "not-owner"
+        | "unverified"
+        | "not-found"
+        | "already-member"
+        | "already-invited"
+        | "rate-limited";
     }
   | { ok: false; reason: "member-limit"; limits: OrgLimits };
 
@@ -200,6 +217,7 @@ export async function resendInvite(
   return withOrg(db, args.orgId).$transaction(async (tx): Promise<ResendInviteResult> => {
     await lockMembers(tx, args.orgId);
     if (!(await isOwner(tx, args.actorUserId))) return { ok: false, reason: "not-owner" };
+    if (!(await mayInvite(tx, args.actorUserId))) return { ok: false, reason: "unverified" };
     const invite = await tx.orgInvite.findFirst({
       where: { id: args.inviteId, acceptedAt: null, revokedAt: null },
       select: { id: true, email: true, role: true, expiresAt: true },

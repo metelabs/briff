@@ -39,6 +39,8 @@ export interface InviteFormState extends FormState {
 }
 
 const NOT_OWNER = "Only an owner can do that.";
+const VERIFY_FIRST =
+  "Verify your email address first, then invite. Resend the link under Settings → Account.";
 const RATE_LIMITED = `This organisation sent ${INVITES_PER_DAY} invites in the last 24 hours. Try again tomorrow.`;
 const roleSchema = z.enum(["owner", "member"]);
 const inviteSchema = z.object({ email: z.email().max(254), role: roleSchema });
@@ -115,6 +117,7 @@ export async function inviteMemberAction(
     }
     const message = {
       "not-owner": NOT_OWNER,
+      unverified: VERIFY_FIRST,
       "already-member": `${parsed.data.email} is already a member.`,
       "already-invited": `${parsed.data.email} already has a pending invite. Use Resend below.`,
       "rate-limited": RATE_LIMITED,
@@ -142,6 +145,7 @@ export async function resendInviteAction(inviteId: string): Promise<InviteFormSt
       return { ok: false, message: memberLimitMessage(res.limits) };
     const message = {
       "not-owner": NOT_OWNER,
+      unverified: VERIFY_FIRST,
       "not-found": "That invite was already accepted or revoked.",
       "already-member": "That address is already a member.",
       "already-invited": "That address has a newer pending invite. Resend that one instead.",
