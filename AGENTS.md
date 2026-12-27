@@ -580,7 +580,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   release-or-mention `package:` key with a **security** act item is folded under it as "Related",
   see `storyKeys`), stream scope (items reached only through repos outside the stream
   are dropped; platform-wide `trait:<t>` items need the trait among the stream's services,
-  `trait:always` reaches every stream) + weights + 30-item input cap (must-act items are kept beyond
+  no feed goes to everyone) + weights + 30-item input cap (must-act items are kept beyond
   it), item text 700 chars (security/deadline 1200), `stack` and `security_alerts` narrowed to the
   packages the selected items mention (`security_alerts` carries **new** alerts only; backlog alerts
   still make security items must-act through their repo fixes), a stream with only a first-scan

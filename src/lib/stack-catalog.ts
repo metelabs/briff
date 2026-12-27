@@ -163,6 +163,7 @@ const tool = (name: string, label: string, icon: string | null): CatalogEntry =>
 /** Self-hosted tools and platforms followed through their GitHub releases and advisories. */
 export const TOOL_ENTRIES: readonly CatalogEntry[] = [
   tool("Dokploy/dokploy", "Dokploy", null),
+  tool("anthropics/claude-code", "Claude Code", null),
   tool("coollabsio/coolify", "Coolify", "coolify"),
   tool("traefik/traefik", "Traefik", "traefikproxy"),
   tool("caddyserver/caddy", "Caddy", "caddy"),

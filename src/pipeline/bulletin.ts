@@ -112,8 +112,7 @@ export interface ActContext {
   transitiveAction?: (pkg: string, why: string) => string;
   /**
    * Traits of the stream's repos (from their direct services). When given, a
-   * platform-wide `trait:<t>` match is kept only if the stream has that trait;
-   * `trait:always` feeds reach every stream.
+   * platform-wide `trait:<t>` match is kept only if the stream has that trait.
    */
   traits?: ReadonlySet<string>;
   /** Runtime id -> the stream's RepoRuntime rows, for runtime security actions. */
@@ -147,8 +146,8 @@ export const RELEASE_KINDS: ReadonlySet<string> = new Set(["github_releases", "c
 
 /**
  * What "same package" means for folding: the released package, or the feed itself
- * when it only publishes versions of one product (Claude Code's changelog matches
- * through `trait:always`, not `release:`).
+ * when it only publishes versions of one product (a changelog matched
+ * through a trait, not `release:`).
  */
 /**
  * A package as (ecosystem, name) for keys that join items: npm keeps the bare name, another
@@ -595,7 +594,7 @@ export function inScope(
 ): boolean {
   if (c.repoIds.length > 0) return c.repoIds.some((id) => repos.has(id));
   const trait = matchTrait(c);
-  return !traits || !trait || trait === "always" || traits.has(trait);
+  return !traits || !trait || traits.has(trait);
 }
 
 /**

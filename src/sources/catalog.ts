@@ -1,7 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { SERVICES } from "@/lib/services";
 
-import { CURATED_SOURCES } from "./curated";
+import { CURATED_SOURCES, RETIRED_SOURCES } from "./curated";
 
 /** Materialises the code-defined service table; returns key -> id. */
 export async function syncServices(db: PrismaClient): Promise<Map<string, string>> {
@@ -36,6 +36,16 @@ export async function syncCuratedSources(
       where: { url: source.url },
       create: { url: source.url, ...data },
       update: data,
+    });
+  }
+  await db.source.updateMany({
+    where: { url: { in: [...RETIRED_SOURCES.disabled] }, enabled: true },
+    data: { enabled: false, keywords: [] },
+  });
+  for (const { url, name } of RETIRED_SOURCES.toolFeeds) {
+    await db.source.updateMany({
+      where: { url, keywords: { has: "always" } },
+      data: { keywords: [], kind: "github_releases", class: "releases", name },
     });
   }
   return CURATED_SOURCES.length;
