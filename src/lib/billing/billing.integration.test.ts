@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { resetEnvCache } from "@/lib/env";
+import { getEnv, resetEnvCache } from "@/lib/env";
 import { log } from "@/lib/log";
 import { createOrgForUser } from "@/lib/org";
 
@@ -25,6 +25,7 @@ import {
   previewPlanChange,
 } from "./manage";
 import { ADMIN_PLAN_NOTICE } from "./offer";
+import { checkoutCustomData } from "./org-link";
 import { snapshotOf, type PaddleSubscriptionLike } from "./state";
 import { applySubscription } from "./sync";
 
@@ -41,10 +42,14 @@ const url = process.env.TEST_DATABASE_URL;
 const DAY = 86_400_000;
 
 /** A recording fake of the Paddle API; every write returns the given subscription state. */
-function fakeApi(remote: (id: string) => PaddleSubscriptionLike) {
+function fakeApi(
+  remote: (id: string) => PaddleSubscriptionLike,
+  open: PaddleSubscriptionLike[] = []
+) {
   const calls: string[] = [];
   const api: BillingApi = {
     getSubscription: async (id) => (calls.push(`get ${id}`), remote(id)),
+    listOpenSubscriptions: async () => open,
     previewPriceChange: async (id, priceId, mode) => (
       calls.push(`preview ${id} ${priceId} ${mode}`),
       {
@@ -359,6 +364,53 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
     expect(mail.sent.every((m) => m.to === owner.email)).toBe(true);
     expect(mail.sent.map((m) => m.subject)).toContain(`D-${suffix} is on the Free plan now`);
   });
+  it("billing-check gives the plan to an org whose subscription webhooks never arrived", async () => {
+    const orgId = await createOrgForUser(db, { name: `M-${suffix}`, userId: owner.userId });
+    orgs.push(orgId);
+    const paid = (tag: string, extra: object) =>
+      entity(
+        subscriptionData({
+          id: `sub_${tag}_${suffix}`,
+          customerId: `ctm_${tag}_${suffix}`,
+          status: "active",
+          ...extra,
+        })
+      );
+    const other = paid("other", { customData: null });
+    other.items = [{ price: { id: "pri_other_product", customData: null } }];
+    const { api } = fakeApi(
+      (id) => entity(subscriptionData({ id, customerId: "ctm_x", status: "active" })),
+      [
+        paid("m", { customData: checkoutCustomData(getEnv().BETTER_AUTH_SECRET, orgId) }),
+        // An org id nobody signed gives nothing away.
+        paid("n", { customData: { orgId, orgSig: "forged" } }),
+        other,
+      ]
+    );
+    setBillingApiForTests(api);
+    const ctx = { db, log, jobId: "j", payload: {}, heartbeat: async () => {} };
+    const alerts = { where: { dedupeKey: { startsWith: "ops-alert:paddle-no-org:" } } };
+    try {
+      expect((await billingCheck(ctx)).counts).toMatchObject({ found: 1, failed: 1 });
+      expect((await db.org.findUniqueOrThrow({ where: { id: orgId } })).plan).toBe("pro");
+      const subs = await withOrg(db, orgId).subscription.findMany({});
+      expect(subs.map((s) => s.paddleSubscriptionId)).toEqual([`sub_m_${suffix}`]);
+      const mails = {
+        where: { type: "billing-notify", payload: { path: ["orgId"], equals: orgId } },
+      };
+      expect(await db.job.count(mails)).toBe(1);
+
+      // The next day: found once, reported once.
+      expect((await billingCheck(ctx)).counts).toMatchObject({ found: 0 });
+      expect(await db.job.count(mails)).toBe(1);
+      expect((await db.job.findMany(alerts)).map((j) => j.dedupeKey)).toEqual([
+        `ops-alert:paddle-no-org:sub_n_${suffix}`,
+      ]);
+    } finally {
+      await db.job.deleteMany(alerts);
+    }
+  });
+
   it("refuses a checkout for the plan the org has, next to a subscription, or over an admin plan", async () => {
     const orgId = await createOrgForUser(db, { name: `F-${suffix}`, userId: owner.userId });
     orgs.push(orgId);

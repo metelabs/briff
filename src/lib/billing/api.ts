@@ -39,6 +39,8 @@ export interface TransactionOwner {
 
 export interface BillingApi {
   getSubscription(subscriptionId: string): Promise<PaddleSubscriptionLike>;
+  /** Every subscription of the Paddle account that has not ended, other products' included. */
+  listOpenSubscriptions(): Promise<PaddleSubscriptionLike[]>;
   previewPriceChange(
     subscriptionId: string,
     priceId: string,
@@ -118,6 +120,7 @@ export function previewAmounts(preview: PreviewLike): BillingPreview {
   };
 }
 
+const OPEN_STATUSES = ["active", "trialing", "past_due", "paused"] as const;
 const HISTORY_STATUSES = ["billed", "paid", "past_due", "completed", "canceled"] as const;
 
 function paddleApi(apiKey: string, env: "sandbox" | "live"): BillingApi {
@@ -127,6 +130,12 @@ function paddleApi(apiKey: string, env: "sandbox" | "live"): BillingApi {
   });
   return {
     getSubscription: (id) => paddle.subscriptions.get(id),
+    async listOpenSubscriptions() {
+      const open: PaddleSubscriptionLike[] = [];
+      const pages = paddle.subscriptions.list({ status: [...OPEN_STATUSES], perPage: 200 });
+      for await (const subscription of pages) open.push(subscription);
+      return open;
+    },
     async previewPriceChange(id, priceId, mode) {
       const preview = await paddle.subscriptions.previewUpdate(id, {
         items: [{ priceId, quantity: 1 }],

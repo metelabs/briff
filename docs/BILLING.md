@@ -189,6 +189,10 @@ email, and a delivered one is never sent again.
 For every org with a subscription: subscriptions that are not canceled and whose newest state is
 older than 24 h are read from the Paddle API (a missed webhook), then the plan is re-derived,
 which ends expired past_due grace periods and canceled plans whose paid period is over.
+Before that it lists every open subscription of the Paddle account: one that Briff has never heard
+of (every webhook about it was missed) is applied to its org as the webhook would have been. One
+without an org is reported to the operator once, by email or webhook; other products' subscriptions
+are skipped.
 Processed `BillingEvent` rows older than 180 days are deleted.
 
 ## Environment

@@ -22,6 +22,7 @@ export function fakeBillingApi(): BillingApi {
   };
   return {
     getSubscription: fail,
+    listOpenSubscriptions: async () => [],
     async previewPriceChange() {
       return {
         dueNow: "$4.80",
