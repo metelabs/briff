@@ -134,6 +134,11 @@ export function isCloud(): boolean {
   return cloudEnvSchema.parse(process.env).BRIFF_CLOUD;
 }
 
+/** Narrow like isCloud(): the proxy asks on every page, public ones included. */
+export function isDevelopment(): boolean {
+  return process.env.NODE_ENV === "development";
+}
+
 /**
  * Whether checkout can open on this instance: hosted, with the Paddle API key and client token
  * (or the development fake) and every price id for PADDLE_ENV. Narrow like isCloud(): the

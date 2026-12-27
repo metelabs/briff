@@ -38,7 +38,8 @@ This file is the project guide for every coding agent and for people; `CLAUDE.md
 ```
 src/app/                 pages (/ home overview, /bulletins, /b/[id], /alerts, /stack, /repos, /streams, /settings, /settings/billing, /onboarding, /admin, /login, /signup, /pricing, /invite/[token]) + route
                          handlers (/api/health, /api/scan, /api/export, /api/export/audit, /api/auth/[...all], /api/billing/paddle)
-src/proxy.ts             `/` without a session cookie -> rewrite to /landing (docs/LANDING.md)
+src/proxy.ts             Content-Security-Policy with a script nonce on every page (an inline script or a
+                         statically rendered page would not run); `/` without a session cookie -> /landing
 src/app/landing, replay/, status/, docs/ public pages (no session, no tenant imports: src/test/public-routes.test.ts),
                          robots.ts / sitemap.ts; parts in src/components/landing, src/components/replay
 src/app/docs/            docs site at /docs: pages from docs/_nav.json (src/lib/docs: nav, markdown build,
@@ -258,7 +259,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   default. Return the saved value from the action and use it as the default (see `/settings`,
   `/streams`), or the field can show the value from before the save.
 - Public pages (docs/LANDING.md): `/` is the landing page for a request without Better Auth's
-  session cookie (`src/proxy.ts`, matcher `/` only), the dashboard otherwise. Public routes never
+  session cookie (`src/proxy.ts`), the dashboard otherwise. Public routes never
   import the DB client, auth, `next/headers` or Server Actions (`src/test/public-routes.test.ts`);
   replays shown there come from `publicReplay` (cached per process). Repository links come
   from `SOURCE_URL` (`src/components/landing/links.ts`).
