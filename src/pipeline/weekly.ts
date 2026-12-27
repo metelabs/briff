@@ -660,7 +660,8 @@ export function weeklyBulletin(ctx: JobContext): Promise<JobResult> {
 /** This week's editions of every org, or of one (`orgId`: its first, without the batch's wait). */
 export async function writeBulletins(
   { db, log, heartbeat }: JobContext,
-  orgId?: string
+  orgId?: string,
+  now: Date = new Date()
 ): Promise<JobResult> {
   const env = getEnv();
   const counts = {
@@ -696,7 +697,6 @@ export async function writeBulletins(
   const client = llm.ok ? llm.client : null;
   const batch = llm.ok && llm.batch && !orgId;
   const prompt = loadPrompt("synthesis");
-  const now = new Date();
   const ctx: SynthesisContext = {
     now,
     weekStart: weekStartOf(now),

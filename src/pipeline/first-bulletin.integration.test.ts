@@ -184,7 +184,12 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     }
     expect(await claimed()).toContain(job.id);
 
+    // A row stamped by a database clock running ahead still belongs to the edition.
+    const setTriagedAt = (createdAt: Date) =>
+      db.itemTriage.updateMany({ where: { item: { sourceId } }, data: { createdAt } });
+    await setTriagedAt(new Date(Date.now() + 5_000));
     expect((await run()).counts).toMatchObject({ orgs: 1, generated: 1 });
+    expect(await withOrg(db, orgId).bulletinItem.count()).toBe(1);
     const bulletins = await withOrg(db, orgId).bulletin.findMany({
       select: { items: { select: { itemId: true } } },
     });
