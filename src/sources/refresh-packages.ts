@@ -8,11 +8,10 @@ import { GITHUB_ECOSYSTEM } from "@/lib/stack-catalog";
 import { syncServices } from "./catalog";
 import { advisoriesUrl } from "./github-advisories";
 import { githubReleasesFeedUrl, githubRepoUrl, parseGithubRepo } from "./github-releases";
+import { packagesToRefresh } from "./refresh-plan";
 import { fetchRegistryPackage } from "./registries";
 
 const CONCURRENCY = 12;
-const BATCH_LIMIT = 2500;
-const STALE_AFTER_MS = 20 * 60 * 60_000;
 
 /**
  * refresh-packages (plan §7.1): latest version, deprecation and GitHub repo for
@@ -47,17 +46,7 @@ export async function refreshPackages({ db, log, heartbeat }: JobContext): Promi
     counts.servicesLinked += res.count;
   }
 
-  const cutoff = new Date(Date.now() - STALE_AFTER_MS);
-  const stale = await db.package.findMany({
-    where: {
-      ecosystem: { in: [...ECOSYSTEMS] },
-      dependencies: { some: { direct: true } },
-      OR: [{ lastRefreshedAt: null }, { lastRefreshedAt: { lt: cutoff } }],
-    },
-    select: { id: true, name: true, ecosystem: true },
-    orderBy: { lastRefreshedAt: { sort: "asc", nulls: "first" } },
-    take: BATCH_LIMIT,
-  });
+  const stale = await packagesToRefresh(db);
 
   let processed = 0;
   await mapLimit(stale, CONCURRENCY, async (pkg) => {

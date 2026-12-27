@@ -168,29 +168,38 @@ export async function ingestScan(
     dependencies: dedupeDependencies(repo.dependencies),
     runtimes: repo.runtimes ? dedupeRuntimes(repo.runtimes) : undefined,
   }));
-  const packageIds = await ensurePackages(
-    db,
-    repos.flatMap((r) => r.dependencies)
-  );
+  /** The stored repo's id (null when new), or the limits that refuse a new one. */
+  const findSlot = async (tx: Pick<RepoTx, "repo" | "org">, name: string) => {
+    const existing = await tx.repo.findUnique({
+      where: { orgId_source_name: { orgId, source: body.source, name } },
+      select: { id: true },
+    });
+    if (existing) return { existingId: existing.id, refused: null };
+    const limits = await loadOrgLimits(tx, orgId);
+    const full = limits.repoLimit !== null && (await tx.repo.count()) >= limits.repoLimit;
+    return { existingId: null, refused: full ? limits : null };
+  };
 
   const results: RepoIngestResult[] = [];
   for (const repo of repos) {
+    // Asked before the packages are created: a refused repo must not grow the shared catalog. The
+    // answer under the lock below is the one that counts.
+    const before = await findSlot(scoped, repo.name);
+    if (before.refused) {
+      if (options.skipRepoLimit) continue;
+      throw new OrgLimitError(repoLimitMessage(before.refused));
+    }
+    const packageIds = await ensurePackages(db, repo.dependencies);
     const result = await scoped.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(68422::int, hashtext(${orgId}))`;
-      const existing = await tx.repo.findUnique({
-        where: { orgId_source_name: { orgId, source: body.source, name: repo.name } },
-        select: { id: true },
-      });
-      if (!existing) {
-        const limits = await loadOrgLimits(tx, orgId);
-        if (limits.repoLimit !== null && (await tx.repo.count()) >= limits.repoLimit) {
-          if (options.skipRepoLimit) return null;
-          throw new OrgLimitError(repoLimitMessage(limits));
-        }
+      const { existingId, refused } = await findSlot(tx, repo.name);
+      if (refused) {
+        if (options.skipRepoLimit) return null;
+        throw new OrgLimitError(repoLimitMessage(refused));
       }
       return writeRepoSnapshot(tx, orgId, {
         source: body.source,
-        existingId: existing?.id ?? null,
+        existingId,
         repo: { ...repo, path: repo.path ?? null },
         packageIds,
         now,
