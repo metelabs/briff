@@ -29,6 +29,13 @@ describe("SCHEDULE", () => {
     expect(byType["collect-sources"]).toBe("0 * * * *");
   });
 
+  it("makes the bulletin due after the security scan of the same minute is queued", () => {
+    const delay = (type: string) => SCHEDULE.find((s) => s.type === type)?.delayMs ?? 0;
+    expect(delay("weekly-bulletin")).toBeGreaterThan(delay("security-scan") + 10_000);
+    // claimNextJob looks for a scan due up to a minute after the bulletin.
+    expect(delay("weekly-bulletin")).toBeLessThan(60_000);
+  });
+
   it("marks the hourly collect so only security and 6h-old sources are fetched", () => {
     const collect = SCHEDULE.find((s) => s.type === "collect-sources");
     expect(collect?.payload).toEqual({ due: true });

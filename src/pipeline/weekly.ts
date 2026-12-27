@@ -715,6 +715,7 @@ export async function writeBulletins(
   });
   for (const org of orgs) {
     counts.orgs++;
+    await heartbeat();
     try {
       await prepareOrg(org.id);
     } catch (err) {
@@ -726,6 +727,8 @@ export async function writeBulletins(
   const { entries, batch: billedAsBatch } = await synthesise();
   let modelError: Error | null = null;
   for (const [index, entry] of entries.entries()) {
+    // Outside every catch: once another worker holds the job, this one stops between bulletins.
+    await heartbeat();
     const prepared = toSynthesise[index];
     const where = { orgId: prepared.orgId, streamId: prepared.stream.id };
     if (!entry.ok) {
@@ -760,6 +763,7 @@ export async function writeBulletins(
     await publish(prepared, entry.response);
   }
   for (const r of toRedeliver) {
+    await heartbeat();
     try {
       await deliver(r.orgId, r.bulletinId, log);
     } catch (err) {
@@ -873,7 +877,7 @@ export async function writeBulletins(
   }
 
   async function deliver(orgId: string, bulletinId: string, logger: Logger): Promise<void> {
-    const delivered = await deliverBulletin(db, orgId, bulletinId, logger);
+    const delivered = await deliverBulletin(db, orgId, bulletinId, logger, heartbeat);
     counts.emailsSent += delivered.emailsSent;
     counts.emailsFailed += delivered.emailsFailed;
   }

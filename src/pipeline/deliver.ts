@@ -30,7 +30,8 @@ export async function deliverBulletin(
   db: PrismaClient,
   orgId: string,
   bulletinId: string,
-  log: Logger
+  log: Logger,
+  heartbeat: () => Promise<void> = async () => {}
 ): Promise<DeliveryCounts> {
   const env = getEnv();
   const counts: DeliveryCounts = {
@@ -73,6 +74,12 @@ export async function deliverBulletin(
       },
       smtp,
       log,
+      // Keeps the job's lock, but never stops halfway: the members already mailed are only on
+      // record once all were tried.
+      heartbeat: () =>
+        heartbeat().catch((err: unknown) =>
+          log.warn({ err, bulletinId }, "deliver: heartbeat failed")
+        ),
     });
     counts.emailsSent = mail.sent;
     counts.emailsFailed = mail.failed;
