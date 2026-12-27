@@ -8,7 +8,7 @@ import type { JobType } from "@/lib/jobs/types";
 import { resetEnvCache } from "@/lib/env";
 import { log } from "@/lib/log";
 
-import { runJob } from "./runner";
+import { drainQueue, runJob } from "./runner";
 import type { JobHandler } from "./types";
 
 const mail = vi.hoisted(() => ({ subjects: [] as string[] }));
@@ -26,12 +26,19 @@ describe.skipIf(!url)("runner and job locks against Postgres", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
   const key = `runner-${Date.now().toString(36)}`;
 
+  /** The scheduled scan's key; one another test file left due would hold every bulletin here. */
+  const FULL_SCAN = "security-scan";
+
   beforeEach(async () => {
-    await db.job.deleteMany({ where: { dedupeKey: { startsWith: key } } });
+    await db.job.deleteMany({
+      where: { OR: [{ dedupeKey: { startsWith: key } }, { dedupeKey: FULL_SCAN }] },
+    });
   });
 
   afterAll(async () => {
-    await db.job.deleteMany({ where: { dedupeKey: { startsWith: key } } });
+    await db.job.deleteMany({
+      where: { OR: [{ dedupeKey: { startsWith: key } }, { dedupeKey: FULL_SCAN }] },
+    });
     await db.$disconnect();
   });
 
@@ -52,6 +59,64 @@ describe.skipIf(!url)("runner and job locks against Postgres", () => {
 
   const handlersWith = (handler: JobHandler) =>
     ({ "weekly-bulletin": handler }) as unknown as Record<JobType, JobHandler>;
+
+  it("claims the weekly bulletin only after the security scan due with it", async () => {
+    const at = new Date(1000);
+    const scan = await enqueueJob(db, "security-scan", {
+      dedupeKey: FULL_SCAN,
+      runAfter: at,
+    });
+    // Enqueued a moment earlier by the scheduler.
+    const bulletin = await enqueueJob(db, "weekly-bulletin", {
+      dedupeKey: `${key}-o-bulletin`,
+      runAfter: new Date(0),
+    });
+    const claimedIds = async () => {
+      const ids: string[] = [];
+      for (let job = await claimNextJob(db, "w-o", "model"); job;) {
+        ids.push(job.id);
+        job = await claimNextJob(db, "w-o", "model");
+      }
+      return ids;
+    };
+    const setScan = (data: { status: "running" | "pending"; runAfter?: Date }) =>
+      db.job.update({ where: { id: scan.id }, data });
+    expect(await claimedIds()).not.toContain(bulletin.id);
+    await setScan({ status: "running" });
+    expect(await claimedIds()).not.toContain(bulletin.id);
+    // The scan failed and will be tried again later: the bulletin goes ahead.
+    await setScan({ status: "pending", runAfter: new Date(Date.now() + 60_000) });
+    expect(await claimedIds()).toContain(bulletin.id);
+  });
+
+  it("runs the other jobs while one waits for the model, and each lane only its own", async () => {
+    const due = (type: JobType) =>
+      enqueueJob(db, type, { dedupeKey: `${key}-lane-${type}`, runAfter: new Date(0) });
+    const [bulletin, scan] = await Promise.all([due("triage-items"), due("security-scan")]);
+    // Jobs other test files left due are none of this test's business.
+    const ran: string[] = [];
+    let answer = () => {};
+    const model = new Promise<void>((resolve) => (answer = resolve));
+    const all = new Proxy({} as Record<JobType, JobHandler>, {
+      get: () => async (ctx: Parameters<JobHandler>[0]) => {
+        if (ctx.jobId === bulletin.id) await model;
+        ran.push(ctx.jobId);
+        return {};
+      },
+    });
+    const stopWhen = (id: string) => () => ran.includes(id);
+    const slow = drainQueue(db, all, "w-model", log, stopWhen(bulletin.id), undefined, "model");
+    await drainQueue(db, all, "w-main", log, stopWhen(scan.id), undefined, "main");
+    expect(ran).toContain(scan.id);
+    expect(ran).not.toContain(bulletin.id);
+    answer();
+    await slow;
+    const rows = await db.job.findMany({
+      where: { id: { in: [bulletin.id, scan.id] } },
+      select: { status: true },
+    });
+    expect(rows.map((r) => r.status)).toEqual(["succeeded", "succeeded"]);
+  });
 
   it("aborts a handler whose heartbeat finds the lock lost, without touching the job", async () => {
     const job = await claimOwn("weekly-bulletin", "w-lost");

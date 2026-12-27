@@ -55,6 +55,11 @@ export async function firstBulletin(ctx: JobContext): Promise<JobResult> {
   const orgId = payload?.orgId;
   if (typeof orgId !== "string") throw new Error("first-bulletin: payload needs an orgId");
   if (!(await isWaiting(ctx.db, orgId))) return { counts: { skipped: 1 } };
+  // Held back past Monday by its scan, it would write and send that run's edition again.
+  const started = (ctx.attempt ?? 1) === 1;
+  if (started && (await withOrg(ctx.db, orgId).bulletin.count()) > 0) {
+    return { counts: { skipped: 1 } };
+  }
   const triage = await triageItemsOf(ctx, orgId);
   const failed = triage.counts?.batchErrors ?? 0;
   if (failed > 0 && (ctx.attempt ?? 1) < (ctx.maxAttempts ?? 1)) {

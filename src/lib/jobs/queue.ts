@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 
 import { retryDelayMs } from "./backoff";
-import type { JobType } from "./types";
+import { MODEL_JOB_TYPES, type JobLane, type JobType } from "./types";
 
 export interface EnqueueOptions {
   payload?: Prisma.InputJsonValue;
@@ -146,10 +146,18 @@ export interface ClaimedJob {
 }
 
 /**
- * Claims the oldest due job. SKIP LOCKED lets several workers poll safely. An org's first bulletin
- * waits until its own security scan is done, retries included: it names what that scan found.
+ * Claims the oldest due job, of one lane when given. SKIP LOCKED lets several loops poll safely.
+ * A type this version does not know belongs to "main", where it fails visibly. The weekly bulletin
+ * reads the alerts of the full security scan due with it (both Monday 04:00), so it waits for that
+ * one; an org's own re-check (another dedupe key) and a failed scan's later retry do not hold it. An
+ * org's first bulletin waits for its own scan, retries included: it names what that scan found.
  */
-export async function claimNextJob(db: PrismaClient, workerId: string): Promise<ClaimedJob | null> {
+export async function claimNextJob(
+  db: PrismaClient,
+  workerId: string,
+  lane?: JobLane
+): Promise<ClaimedJob | null> {
+  const model = [...MODEL_JOB_TYPES];
   const rows = await db.$queryRaw<ClaimedJob[]>`
     UPDATE "job"
     SET "status" = 'running', "lockedAt" = (now() AT TIME ZONE 'UTC'), "lockedBy" = ${workerId},
@@ -157,12 +165,18 @@ export async function claimNextJob(db: PrismaClient, workerId: string): Promise<
     WHERE "id" = (
       SELECT "id" FROM "job"
       WHERE "status" = 'pending' AND "runAfter" <= (now() AT TIME ZONE 'UTC')
+        AND (${lane ?? null}::text IS NULL
+          OR ("type" = ANY(${model}::text[])) = (${lane ?? null}::text = 'model'))
         AND NOT ("type" = 'first-bulletin' AND EXISTS (
           SELECT 1 FROM "job" AS scan
           WHERE scan."dedupeKey" IN (
               'security-scan:org:' || ("job"."payload"->>'orgId'),
               'security-scan:org:' || ("job"."payload"->>'orgId') || ':scan')
             AND scan."status" IN ('pending', 'running')))
+        AND NOT ("type" = 'weekly-bulletin' AND EXISTS (
+          SELECT 1 FROM "job" AS scan
+          WHERE scan."dedupeKey" = 'security-scan' AND scan."status" IN ('pending', 'running')
+            AND scan."runAfter" <= "job"."runAfter" + interval '1 minute'))
       ORDER BY "runAfter" ASC, "createdAt" ASC
       FOR UPDATE SKIP LOCKED
       LIMIT 1

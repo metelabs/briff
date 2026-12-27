@@ -25,6 +25,19 @@ export const JOB_TYPES = [
   "scan-check",
 ] as const;
 
+/**
+ * Jobs that wait for the model, up to an hour per Message Batch. The worker runs them beside the
+ * others, one at a time, so a bulletin being written never holds up a security alert.
+ */
+export const MODEL_JOB_TYPES: readonly string[] = [
+  "triage-items",
+  "weekly-bulletin",
+  "first-bulletin",
+] satisfies (typeof JOB_TYPES)[number][];
+
+/** Which jobs a worker loop takes: those that wait for the model, or every other one. */
+export type JobLane = "model" | "main";
+
 export type JobType = (typeof JOB_TYPES)[number];
 
 export function isJobType(value: string): value is JobType {

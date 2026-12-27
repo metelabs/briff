@@ -49,11 +49,13 @@ describe.skipIf(!url)("first edition after the first scan", () => {
       where: { dedupeKey: firstBulletinKey(orgId) },
       orderBy: { createdAt: "asc" },
     });
-  const run = () =>
+  const run = (attempt = 1) =>
     firstBulletin({
       db,
       log,
       payload: { orgId },
+      attempt,
+      maxAttempts: 5,
       heartbeat: async () => {},
     } as unknown as Parameters<typeof firstBulletin>[0]);
 
@@ -183,7 +185,9 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     expect(bulletins).toHaveLength(1);
     expect(bulletins[0].items).toHaveLength(1);
     // A retry finds this week's edition unchanged.
-    expect((await run()).counts).toMatchObject({ generated: 0, unchanged: 1 });
+    expect((await run(2)).counts).toMatchObject({ generated: 0, unchanged: 1 });
+    // A job only starting now finds the week's edition written by the Monday run.
+    expect((await run()).counts).toEqual({ skipped: 1 });
 
     // An item the queued triage-items has not got to yet: the job triages it itself.
     await withOrg(db, orgId).bulletin.deleteMany({});
