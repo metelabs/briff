@@ -7,7 +7,9 @@ import { withOrg } from "@/lib/db/with-org";
 import { resetEnvCache } from "@/lib/env";
 import { log } from "@/lib/log";
 import { backfillMatches } from "@/lib/match/rematch";
+import { claimNextJob, enqueueJob } from "@/lib/jobs/queue";
 import { firstBulletinKey } from "@/lib/scan/follow-up";
+import { orgSecurityScanKey, scanSecurityScanKey } from "@/security/plan";
 
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => null,
@@ -153,6 +155,26 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     const [job, ...rest] = await jobs();
     expect(rest).toHaveLength(0);
     expect(job).toMatchObject({ type: "first-bulletin", payload: { orgId } });
+
+    // Not before the org's first security scan is through, whose findings it names.
+    await db.job.update({ where: { id: job.id }, data: { runAfter: new Date(0) } });
+    const claimed = async () => {
+      const ids: string[] = [];
+      for (let next = await claimNextJob(db, "w-first"); next;) {
+        ids.push(next.id);
+        next = await claimNextJob(db, "w-first");
+      }
+      return ids;
+    };
+    for (const dedupeKey of [scanSecurityScanKey(orgId), orgSecurityScanKey(orgId)]) {
+      await enqueueJob(db, "security-scan", {
+        dedupeKey,
+        runAfter: new Date(Date.now() + DAY),
+      });
+      expect(await claimed()).not.toContain(job.id);
+      await db.job.deleteMany({ where: { dedupeKey } });
+    }
+    expect(await claimed()).toContain(job.id);
 
     expect((await run()).counts).toMatchObject({ orgs: 1, generated: 1 });
     const bulletins = await withOrg(db, orgId).bulletin.findMany({

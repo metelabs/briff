@@ -608,6 +608,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 - first-bulletin (`src/pipeline/first-bulletin.ts`): an org's first edition, queued once ever by the first
   scan-triggered collect-sources run that finds a stream with repos and no bulletin (not in the 4 hours before the
   Monday run). It is `writeBulletins` for one org, without a Message Batch; Monday's edition starts at its `periodEnd`.
+  `claimNextJob` holds it back while the org's own security-scan is pending or running (it names that scan's backlog).
   It triages the org's own items first (`triageItemsOf`, no Message Batch), as queue order does not make triage finish first; a collect run whose backfill
   failed is retried instead of queueing it.
 - `backlogNote` (bulletin-model.ts) puts a serious first-scan backlog at the top of the page and the email: those advisories

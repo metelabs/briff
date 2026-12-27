@@ -165,7 +165,7 @@ export async function backfillMatches(
 ): Promise<ReconcileResult> {
   const result: ReconcileResult = { created: 0, updated: 0 };
   const [stack] = await loadOrgStacks(db, [orgId]);
-  if (!stack || (stack.packages.size === 0 && stack.runtimes.size === 0)) return result;
+  if (!stack) return result;
   const since = new Date(now.getTime() - BACKFILL_DAYS * 86_400_000);
   const scoped = withOrg(db, orgId);
 
