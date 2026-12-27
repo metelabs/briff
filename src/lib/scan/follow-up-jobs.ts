@@ -3,14 +3,14 @@ import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { scheduleJob } from "@/lib/jobs/queue";
 import { log } from "@/lib/log";
-import { orgSecurityScanKey } from "@/security/plan";
+import { scanSecurityScanKey } from "@/security/plan";
 
 import { scanFollowUp, scanFollowUpKey, type ScanUploadFacts } from "./follow-up";
 
 /**
  * Checks the org's stored versions against OSV at `runAfter` instead of with the next
- * scheduled run: after an upload, a stack edit or a stream change. One pending job per org, shared
- * with "Re-check now". Never throws: the scheduled run covers a lost one.
+ * scheduled run: after an upload, a stack edit or a stream change. One pending job per org, apart
+ * from "Re-check now". Never throws: the scheduled run covers a lost one.
  */
 export async function scheduleOrgSecurityScan(
   db: PrismaClient,
@@ -19,7 +19,7 @@ export async function scheduleOrgSecurityScan(
 ): Promise<void> {
   try {
     await scheduleJob(db, "security-scan", {
-      dedupeKey: orgSecurityScanKey(orgId),
+      dedupeKey: scanSecurityScanKey(orgId),
       runAfter,
       payload: { orgId },
     });

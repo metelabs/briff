@@ -6,7 +6,8 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { resetEnvCache } from "@/lib/env";
-import { orgSecurityScanKey } from "@/security/plan";
+import { orgSecurityScanInFlight } from "@/lib/github/recheck";
+import { scanSecurityScanKey } from "@/security/plan";
 import { SCAN_DEBOUNCE_MS, SCAN_SESSION_TIMEOUT_MS, scanFollowUpKey } from "@/lib/scan/follow-up";
 import type { ScanRepo } from "@/lib/scan/schema";
 
@@ -44,7 +45,7 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
 
   const securityScans = () =>
     db.job.findMany({
-      where: { dedupeKey: orgSecurityScanKey(orgId), status: "pending" },
+      where: { dedupeKey: scanSecurityScanKey(orgId), status: "pending" },
       select: { runAfter: true, payload: true, type: true },
     });
 
@@ -63,7 +64,7 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
 
   afterAll(async () => {
     await db.job.deleteMany({
-      where: { dedupeKey: { in: [scanFollowUpKey(orgId), orgSecurityScanKey(orgId)] } },
+      where: { dedupeKey: { in: [scanFollowUpKey(orgId), scanSecurityScanKey(orgId)] } },
     });
     await db.org.deleteMany({ where: { id: orgId } });
     await db.$disconnect();
@@ -94,11 +95,13 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
   });
 
   it("checks the org's versions against OSV as soon as the upload is complete", async () => {
-    await db.job.deleteMany({ where: { dedupeKey: orgSecurityScanKey(orgId) } });
+    await db.job.deleteMany({ where: { dedupeKey: scanSecurityScanKey(orgId) } });
     await upload({ scanId: "run-osv", final: false, repos: [repo("a", "22")] });
     const [held] = await securityScans();
     expect(held).toMatchObject({ type: "security-scan", payload: { orgId } });
     expect(held.runAfter.getTime()).toBeGreaterThan(Date.now());
+    // A held follow-up is no re-check in progress: "Re-check now" stays usable.
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(false);
     await upload({ scanId: "run-osv", final: true, repos: [repo("b", "24")] });
     const scans = await securityScans();
     expect(scans).toHaveLength(1);

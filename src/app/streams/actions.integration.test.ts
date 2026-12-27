@@ -4,7 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { orgSecurityScanKey } from "@/security/plan";
+import { scanSecurityScanKey } from "@/security/plan";
 
 // Runs only when TEST_DATABASE_URL points at a migrated, disposable database.
 const url = process.env.TEST_DATABASE_URL;
@@ -30,7 +30,7 @@ describe.skipIf(!url)("saveStreamReposAction against Postgres", () => {
   });
 
   afterAll(async () => {
-    await db.job.deleteMany({ where: { dedupeKey: orgSecurityScanKey(orgId) } });
+    await db.job.deleteMany({ where: { dedupeKey: scanSecurityScanKey(orgId) } });
     await db.org.deleteMany({ where: { id: orgId } });
     await db.$disconnect();
   });
@@ -46,7 +46,7 @@ describe.skipIf(!url)("saveStreamReposAction against Postgres", () => {
       ok: true,
     });
     expect((await scoped.repo.findFirst({ where: { id: repo.id } }))?.included).toBe(true);
-    const jobs = await db.job.findMany({ where: { dedupeKey: orgSecurityScanKey(orgId) } });
+    const jobs = await db.job.findMany({ where: { dedupeKey: scanSecurityScanKey(orgId) } });
     expect(jobs).toHaveLength(1);
     expect(jobs[0]).toMatchObject({ type: "security-scan", payload: { orgId } });
     expect(jobs[0].runAfter.getTime()).toBeLessThanOrEqual(Date.now());

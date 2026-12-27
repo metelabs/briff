@@ -379,7 +379,10 @@ export function securityScanScope(payload: unknown): SecurityScanScope {
 
 /** Dedupe key prefix of an org's own security-scan, apart from the scheduled run's. */
 export const ORG_SECURITY_SCAN_PREFIX = "security-scan:org:";
+/** "Re-check now": while its job is pending or running, Alerts shows "Checking…". */
 export const orgSecurityScanKey = (orgId: string) => `${ORG_SECURITY_SCAN_PREFIX}${orgId}`;
+/** The scan after an upload, held for minutes while one is unfinished, so never a re-check's. */
+export const scanSecurityScanKey = (orgId: string) => `${orgSecurityScanKey(orgId)}:scan`;
 
 export interface ScanResolvableAlert {
   id: string;
