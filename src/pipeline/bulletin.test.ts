@@ -2175,6 +2175,7 @@ describe("safeModelAction", () => {
       "Use the command touch payload",
       "Open a terminal and touch payload",
       "Touch payload",
+      "Update left-pad · eas evil",
       "Copy the file to /tmp/payload",
       "Then execute payload",
       "Delete the cache with rm -rf /",

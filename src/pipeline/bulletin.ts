@@ -1236,6 +1236,8 @@ export function safeModelAction(
   }
   const prose =
     PHRASE_START.test(text) &&
+    // The By repo view splits on it and shows each part that looks like a command as one.
+    !text.includes("·") &&
     !isCommand(text) &&
     !COMMAND_IN_TEXT.test(text) &&
     !RUN_SOMETHING.test(text);
