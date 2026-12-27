@@ -67,6 +67,10 @@ Briff sends `POST <your URL>` with `Content-Type: application/json; charset=utf-
 The signing secret (`whsec_…`) is shown once, when the webhook is added. To rotate it, remove
 the webhook and add it again.
 
+Addresses and signing secrets are stored encrypted with a key derived from `BETTER_AUTH_SECRET`. When
+that variable changes they cannot be read any more: nothing is posted, the integration shows an
+error, and it has to be removed and added again.
+
 Body:
 
 ```json

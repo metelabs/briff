@@ -177,7 +177,8 @@ docker compose start web worker
 
 > **Warning**
 > Keep `.env` with the backup: `BETTER_AUTH_SECRET` signs sessions and the links in emails
-> (feedback links stop working with a new one).
+> (feedback links stop working with a new one) and encrypts Slack and webhook addresses (they have to
+> be added again).
 
 Copy dumps off the server, e.g. a nightly cron
 line `0 2 * * * cd /opt/briff && docker compose exec -T postgres pg_dump -U briff -d briff --clean --if-exists | gzip > /var/backups/briff-$(date +\%F).sql.gz`.

@@ -1103,7 +1103,7 @@ model DeliveryTarget {
   streamId        String?
   stream          BulletinStream?    @relation(fields: [streamId], references: [id], onDelete: Cascade)
   kind            DeliveryTargetKind
-  // Plain text (no secret-at-rest helper in the repo); the UI shows only host and last 4 chars.
+  // Encrypted, like `secret` (delivery-targets/seal.ts); the UI shows only host and last 4 chars.
   url             String
   // HMAC-SHA256 key for kind = webhook; shown once when the target is created.
   secret          String?

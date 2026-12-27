@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { maskUrl } from "@/lib/delivery-targets/format";
+import { storedUrlLabel } from "@/lib/delivery-targets/store";
 import { ensureUserHasOrg, lockMembers } from "@/lib/members";
 
 // "Your data" (Settings): the org's export and its deletion. docs/PRIVACY.md lists what
@@ -116,7 +116,7 @@ export function orgExportSections(
               createdAt: true,
             },
           })
-        ).map(({ url, ...t }) => ({ ...t, url: maskUrl(url) })),
+        ).map(({ url, ...t }) => ({ ...t, url: storedUrlLabel(orgId, url) })),
     ],
     [
       "profile",

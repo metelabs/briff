@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { PrismaPg } from "@prisma/adapter-pg";
 
 import { PrismaClient } from "@/generated/prisma/client";
 import { TENANT_MODELS, withOrg } from "@/lib/db/with-org";
+import { resetEnvCache } from "@/lib/env";
 import { createOrgForUser } from "@/lib/org";
 
 import { deleteOrg, orgExportStream } from "./org-data";
@@ -192,6 +193,10 @@ describe.skipIf(!url)("org data export and deletion against Postgres", () => {
   }
 
   beforeAll(async () => {
+    vi.stubEnv("DATABASE_URL", url ?? "");
+    vi.stubEnv("BETTER_AUTH_SECRET", "synthetic-test-secret-of-at-least-32-characters");
+    vi.stubEnv("BETTER_AUTH_URL", "https://briff.example.com");
+    resetEnvCache();
     packageId = (
       await db.package.create({ data: { ecosystem: "npm", name: `export-pkg-${suffix}` } })
     ).id;
@@ -218,6 +223,8 @@ describe.skipIf(!url)("org data export and deletion against Postgres", () => {
   });
 
   afterAll(async () => {
+    vi.unstubAllEnvs();
+    resetEnvCache();
     await db.org.deleteMany({ where: { id: { in: orgs } } });
     // Orgs made for members left without one (deleteOrg -> ensureUserHasOrg).
     await db.org.deleteMany({ where: { members: { some: { userId: { in: users } } } } });

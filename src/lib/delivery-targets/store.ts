@@ -2,11 +2,13 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { getEnv } from "@/lib/env";
 import { loadOrgLimits } from "@/lib/org-limits";
 import { deliveryTargetDetail } from "@/lib/org-events";
 import { PLANS, teamFeaturePlan, type OrgLimits } from "@/lib/plans";
 
 import { checkTargetUrl, maskUrl, newWebhookSecret, type DeliveryTargetKind } from "./format";
+import { isSealed, open, seal } from "./seal";
 
 // Delivery targets (Settings → Integrations). Owners manage them; every write re-reads the
 // role and the plan inside the org's limits lock, so a check in the UI is never the only one.
@@ -14,6 +16,62 @@ import { checkTargetUrl, maskUrl, newWebhookSecret, type DeliveryTargetKind } fr
 export const TARGET_ERROR_MAX = 500;
 
 export class DeliveryTargetError extends Error {}
+
+/** The address in the clear; null when BETTER_AUTH_SECRET changed since it was stored. */
+export function openUrl(orgId: string, stored: string): string | null {
+  return open(getEnv().BETTER_AUTH_SECRET, { orgId, field: "url" }, stored);
+}
+
+/** The signing key in the clear; `ok: false` when there is one that cannot be read any more. */
+export function openSecret(
+  orgId: string,
+  stored: string | null
+): { ok: true; secret: string | null } | { ok: false } {
+  if (stored === null) return { ok: true, secret: null };
+  const secret = open(getEnv().BETTER_AUTH_SECRET, { orgId, field: "secret" }, stored);
+  return secret === null ? { ok: false } : { ok: true, secret };
+}
+
+/** Host and last 4 characters of a stored address, for pages, events and the export. */
+export function storedUrlLabel(orgId: string, stored: string): string {
+  const url = openUrl(orgId, stored);
+  return url === null ? "unreadable address" : maskUrl(url);
+}
+
+function sealed(orgId: string, target: { url: string; secret: string | null }) {
+  const master = getEnv().BETTER_AUTH_SECRET;
+  return {
+    url: seal(master, { orgId, field: "url" }, target.url),
+    secret: target.secret && seal(master, { orgId, field: "secret" }, target.secret),
+  };
+}
+
+/**
+ * Encrypts the targets stored before encryption (worker start). A row is written only while its
+ * address is still the one read, so a second worker does no harm. Returns how many it rewrote.
+ */
+export async function sealStoredTargets(db: PrismaClient): Promise<number> {
+  const orgs = await db.org.findMany({
+    where: { deliveryTargets: { some: { NOT: { url: { startsWith: "enc1:" } } } } },
+    select: { id: true },
+  });
+  let count = 0;
+  for (const { id: orgId } of orgs) {
+    const scoped = withOrg(db, orgId);
+    const rows = await scoped.deliveryTarget.findMany({
+      select: { id: true, url: true, secret: true },
+    });
+    for (const row of rows) {
+      if (isSealed(row.url)) continue;
+      const done = await scoped.deliveryTarget.updateMany({
+        where: { id: row.id, url: row.url },
+        data: sealed(orgId, row),
+      });
+      count += done.count;
+    }
+  }
+  return count;
+}
 
 export function targetsAllowed(limits: Pick<OrgLimits, "deliveryTargets">): boolean {
   return limits.deliveryTargets !== 0;
@@ -64,7 +122,7 @@ export async function listDeliveryTargets(
   });
   return rows.map(({ url, stream, secret, ...r }) => ({
     ...r,
-    urlLabel: maskUrl(url),
+    urlLabel: storedUrlLabel(orgId, url),
     streamName: stream?.name ?? null,
     signed: secret !== null,
   }));
@@ -125,8 +183,7 @@ export async function createDeliveryTarget(
       data: {
         orgId,
         kind: input.kind,
-        url: checked.url,
-        secret,
+        ...sealed(orgId, { url: checked.url, secret }),
         streamId: input.streamId,
         bulletin: input.bulletin,
         alert: input.alert,
@@ -170,7 +227,7 @@ export async function setDeliveryTargetEnabled(
         orgId,
         actorUserId: args.userId,
         type: args.enabled ? "delivery_target_enabled" : "delivery_target_disabled",
-        detail: deliveryTargetDetail(target.kind, maskUrl(target.url)),
+        detail: deliveryTargetDetail(target.kind, storedUrlLabel(orgId, target.url)),
       },
     });
   });
@@ -194,7 +251,7 @@ export async function deleteDeliveryTarget(
         orgId,
         actorUserId: args.userId,
         type: "delivery_target_deleted",
-        detail: deliveryTargetDetail(target.kind, maskUrl(target.url)),
+        detail: deliveryTargetDetail(target.kind, storedUrlLabel(orgId, target.url)),
       },
     });
   });

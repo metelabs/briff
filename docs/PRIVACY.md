@@ -21,6 +21,8 @@ here for the technical detail. Keep its sub-processor list in step with the tabl
 - Derived: matches, alerts, bulletins, job runs.
 - Scan tokens are stored as a sha256 hash plus an 8-character display prefix; the secret is
   shown once and never stored.
+- Slack and webhook addresses and their signing secrets are stored encrypted (AES-256-GCM, a key
+  derived from `BETTER_AUTH_SECRET`, which is not in the database).
 - Invites: the invited email, role, who sent it and its dates; the link's token only as a
   sha256 hash. An audit log of membership changes (who invited, joined, left, was removed or
   changed role, and org renames).
