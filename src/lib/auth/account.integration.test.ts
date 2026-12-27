@@ -124,6 +124,25 @@ describe.skipIf(!url)("account emails through Better Auth", () => {
     current = newPassword;
   }, 30000);
 
+  it("opening the verification link does not sign anyone in", async () => {
+    const link = linkIn(sent.find((m) => m.to === email));
+    const verify = await getAuth().handler(new Request(link));
+    expect(verify.headers.getSetCookie().join()).not.toContain("session_token");
+  });
+
+  it("limits password guesses made through the login form's direct API call", async () => {
+    const guess = (ip: string) =>
+      getAuth().api.signInEmail({
+        body: { email, password: crypto.randomUUID() },
+        headers: new Headers({ "x-real-ip": ip }),
+      });
+    for (let i = 0; i < 10; i++) {
+      await expect(guess("192.0.2.81")).rejects.toMatchObject({ status: "UNAUTHORIZED" });
+    }
+    await expect(guess("192.0.2.81")).rejects.toMatchObject({ status: "TOO_MANY_REQUESTS" });
+    await expect(guess("192.0.2.82")).rejects.toMatchObject({ status: "UNAUTHORIZED" });
+  }, 30000);
+
   it("sends an email change to the new address and drops long-unverified members", async () => {
     const db = getDb();
     const user = await db.user.findUniqueOrThrow({ where: { email } });

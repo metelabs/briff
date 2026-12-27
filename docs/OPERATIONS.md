@@ -44,7 +44,7 @@ and **503** with `ok: false` when:
   "stale": ["collect-sources"],
   "queue": { "oldestPendingSeconds": 12, "limitSeconds": 3600 },
   "lastRuns": {
-    "security-scan": { "status": "succeeded", "startedAt": "…", "finishedAt": "…", "error": null }
+    "security-scan": { "status": "succeeded", "startedAt": "…", "finishedAt": "…" }
   },
   "jobs": { "pending": 1, "failed": 0 },
   "warnings": ["GitHub App disabled: missing GITHUB_APP_ID, …"]

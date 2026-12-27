@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  accountSignInAllowed,
   authAttemptAllowed,
   authRateLimitRules,
   isLimitedAuthPath,
@@ -25,9 +26,20 @@ describe("auth attempt windows", () => {
     expect(authAttemptAllowed("/request-password-reset", "192.0.2.91", 3_600_000)).toBe(true);
   });
 
+  it("stops one IP guessing one account without locking the account for others", () => {
+    for (let i = 0; i < 10; i++) {
+      expect(accountSignInAllowed("A@example.com", "192.0.2.92", 0)).toBe(true);
+    }
+    expect(accountSignInAllowed("a@example.com ", "192.0.2.92", 1)).toBe(false);
+    expect(accountSignInAllowed("a@example.com", "192.0.2.93", 1)).toBe(true);
+    expect(accountSignInAllowed("b@example.com", "192.0.2.92", 1)).toBe(true);
+    expect(accountSignInAllowed("a@example.com", "192.0.2.92", 3_600_000)).toBe(true);
+  });
+
   it("mirrors the limits as Better Auth rules", () => {
     expect(authRateLimitRules()["/request-password-reset"]).toEqual({ window: 3600, max: 3 });
     expect(isLimitedAuthPath("/change-password")).toBe(true);
-    expect(isLimitedAuthPath("/sign-in/email")).toBe(false);
+    expect(isLimitedAuthPath("/sign-in/email")).toBe(true);
+    expect(isLimitedAuthPath("/sign-out")).toBe(false);
   });
 });

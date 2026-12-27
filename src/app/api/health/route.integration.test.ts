@@ -26,6 +26,7 @@ describe.skipIf(!url)("GET /api/health freshness", () => {
         data: {
           jobType,
           status: "succeeded",
+          error: "secret detail",
           startedAt: new Date(now - 60_000),
           finishedAt: new Date(now),
         },
@@ -69,6 +70,7 @@ describe.skipIf(!url)("GET /api/health freshness", () => {
     expect(body.freshness["ops-check"].status).toBe("stale");
     expect(body.freshness["security-scan"].status).toBe("ok");
     expect(body.lastRuns).toHaveProperty("security-scan");
+    expect(JSON.stringify(body)).not.toContain("secret detail");
   });
 
   it("keeps the liveness probe at 200 so the web container is not restarted", async () => {

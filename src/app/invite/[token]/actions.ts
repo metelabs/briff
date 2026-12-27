@@ -1,9 +1,10 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { getAuth } from "@/lib/auth/auth";
+import { authHeaders } from "@/lib/auth/request-headers";
 import { getSessionUser, ORG_COOKIE } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { isInviteToken } from "@/lib/invite-token";
@@ -50,6 +51,6 @@ export async function joinInviteAction(_prev: JoinState, form: FormData): Promis
 
 /** Signed in with another account: sign out and come back to the same invite. */
 export async function signOutForInviteAction(token: string): Promise<void> {
-  await getAuth().api.signOut({ headers: await headers() });
+  await getAuth().api.signOut({ headers: await authHeaders() });
   redirect(isInviteToken(token) ? `/invite/${token}` : "/login");
 }

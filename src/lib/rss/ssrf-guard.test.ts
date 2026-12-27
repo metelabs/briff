@@ -41,6 +41,36 @@ describe("checkUrlSync", () => {
     }
   });
 
+  it("rejects private IPv6 literals in every spelling", () => {
+    for (const host of [
+      "[::1]",
+      "[::]",
+      "[0:0:0:0:0:0:0:1]",
+      "[::ffff:127.0.0.1]",
+      "[::ffff:7f00:1]",
+      "[0:0:0:0:0:ffff:a9fe:a9fe]",
+      "[::127.0.0.1]",
+      "[64:ff9b::10.0.1.5]",
+      "[2002:7f00:1::]",
+      "[fd00::1]",
+      "[fe80::1]",
+      "[febf::1]",
+      "[ff02::1]",
+    ]) {
+      expect(checkUrlSync(`https://${host}/`), host).toEqual({ ok: false, reason: "private_ip" });
+    }
+  });
+
+  it("allows public IPv6 literals, NAT64 of a public address included", () => {
+    expect(checkUrlSync("https://[2606:4700:4700::1111]/").ok).toBe(true);
+    expect(checkUrlSync("https://[64:ff9b::8.8.8.8]/").ok).toBe(true);
+  });
+
+  it("rejects benchmarking and protocol-assignment IPv4 ranges", () => {
+    expect(checkUrlSync("http://198.18.0.1").ok).toBe(false);
+    expect(checkUrlSync("http://192.0.0.8").ok).toBe(false);
+  });
+
   it("allows a public IPv4 literal", () => {
     expect(checkUrlSync("http://8.8.8.8").ok).toBe(true);
   });

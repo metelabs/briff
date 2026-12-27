@@ -87,6 +87,8 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     });
 
   beforeAll(() => {
+    // The fixtures' billing periods are in November 2026; the plan rules compare them with now.
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-08T00:00:00Z") });
     Object.assign(process.env, {
       DATABASE_URL: url,
       BETTER_AUTH_SECRET: AUTH_SECRET,
@@ -102,6 +104,7 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     hooks.alerts.length = 0;
   });
   afterAll(async () => {
+    vi.useRealTimers();
     const db = getDb();
     await db.job.deleteMany({ where: { dedupeKey: { contains: suffix } } });
     await db.billingEvent.deleteMany({ where: { id: { contains: suffix } } });

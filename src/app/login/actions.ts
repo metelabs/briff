@@ -1,11 +1,12 @@
 "use server";
 
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { APIError } from "better-auth/api";
 import { z } from "zod";
 
 import { getAuth, RESET_PASSWORD_PATH, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { authHeaders } from "@/lib/auth/request-headers";
 import { withInviteSignup } from "@/lib/auth/invite-signup";
 import { ORG_COOKIE } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
@@ -53,10 +54,14 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
   if (!parsed.success) return { error: "Enter your email and password." };
   let userId: string;
   try {
-    const res = await getAuth().api.signInEmail({ body: parsed.data, headers: await headers() });
+    const res = await getAuth().api.signInEmail({
+      body: parsed.data,
+      headers: await authHeaders(),
+    });
     userId = res.user.id;
   } catch (err) {
     log.warn({ err }, "auth: sign-in failed");
+    if (tooManyAttempts(err)) return { error: "Too many attempts. Try again in one hour." };
     return { error: "Invalid email or password." };
   }
   const invite = inviteOf(form);
@@ -83,7 +88,7 @@ export async function signUpAction(_prev: AuthFormState, form: FormData): Promis
     email: invite?.email ?? parsed.data.email,
     callbackURL: VERIFIED_CALLBACK,
   };
-  const requestHeaders = await headers();
+  const requestHeaders = await authHeaders();
   const signUp = () => getAuth().api.signUpEmail({ body, headers: requestHeaders });
   let userId: string;
   try {
@@ -123,7 +128,7 @@ export async function requestPasswordResetAction(
   try {
     await getAuth().api.requestPasswordReset({
       body: { email: parsed.data, redirectTo: RESET_PASSWORD_PATH },
-      headers: await headers(),
+      headers: await authHeaders(),
     });
   } catch (err) {
     if (tooManyAttempts(err))
@@ -151,16 +156,17 @@ export async function resetPasswordAction(
   try {
     await getAuth().api.resetPassword({
       body: { token: parsed.data.token, newPassword: parsed.data.password },
-      headers: await headers(),
+      headers: await authHeaders(),
     });
   } catch (err) {
     log.warn({ err }, "auth: password reset failed");
+    if (tooManyAttempts(err)) return { error: "Too many attempts. Try again in one hour." };
     return { error: "This reset link is invalid or has expired. Ask for a new one." };
   }
   redirect("/login?reset=1");
 }
 
 export async function signOutAction(): Promise<void> {
-  await getAuth().api.signOut({ headers: await headers() });
+  await getAuth().api.signOut({ headers: await authHeaders() });
   redirect("/login");
 }

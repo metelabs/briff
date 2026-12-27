@@ -19,7 +19,7 @@ export const SUPPORT_EMAIL = "support@briff.dev";
 export const SECURITY_EMAIL = "security@briff.dev";
 
 /** Shown on every legal page; change it with every material edit. */
-export const LEGAL_LAST_UPDATED = "2026-11-01";
+export const LEGAL_LAST_UPDATED = "2026-12-27";
 
 export const PADDLE_BUYER_TERMS_URL = "https://www.paddle.com/legal/checkout-buyer-terms";
 export const PADDLE_HELP_URL = "https://paddle.net";

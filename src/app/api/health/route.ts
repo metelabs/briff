@@ -9,7 +9,6 @@ interface LastRunRow {
   status: string;
   startedAt: Date;
   finishedAt: Date | null;
-  error: string | null;
 }
 
 const NO_STORE = { "Cache-Control": "no-store" };
@@ -18,6 +17,7 @@ const NO_STORE = { "Cache-Control": "no-store" };
  * Full health (docs/OPERATIONS.md): 503 when the database is down, a scheduled job type is
  * stale or a due job waits longer than an hour. `?probe=live` only checks the database: the
  * container healthcheck uses it, so a stuck worker never gets the web container restarted.
+ * Anyone can call it: job errors stay on Admin → Runs, they can quote a customer's endpoint.
  */
 export async function GET(request: Request): Promise<Response> {
   const live = new URL(request.url).searchParams.get("probe") === "live";
@@ -29,7 +29,7 @@ export async function GET(request: Request): Promise<Response> {
     const now = new Date();
     const [lastRuns, pendingJobs, failedJobs, health] = await Promise.all([
       db.$queryRaw<LastRunRow[]>`
-        SELECT DISTINCT ON ("jobType") "jobType", "status"::text AS "status", "startedAt", "finishedAt", "error"
+        SELECT DISTINCT ON ("jobType") "jobType", "status"::text AS "status", "startedAt", "finishedAt"
         FROM "run" ORDER BY "jobType", "startedAt" DESC`,
       db.job.count({ where: { status: "pending" } }),
       db.job.count({ where: { status: "failed" } }),
@@ -46,7 +46,6 @@ export async function GET(request: Request): Promise<Response> {
                 status: run.status,
                 startedAt: run.startedAt.toISOString(),
                 finishedAt: run.finishedAt?.toISOString() ?? null,
-                error: run.error,
               }
             : null,
         ];

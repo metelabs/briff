@@ -99,10 +99,9 @@ export const TERMS: LegalDoc = {
       body: (
         <>
           <p>
-            Briff has a Free plan and paid plans (Pro and Team). During the beta every account is on
-            the Free plan; paid plans start when billing opens, with their prices and limits
-            published on this site before then, and your plan stays Free until you choose to
-            upgrade.
+            Briff has a Free plan and paid plans (Pro and Team), with their prices and limits on the{" "}
+            <A href="/pricing">pricing page</A>. Every organisation starts on the Free plan and
+            stays there until an owner chooses to upgrade.
           </p>
           <p>
             Paid plans are sold by our reseller Paddle.com, which is the merchant of record: Paddle
