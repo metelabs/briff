@@ -107,7 +107,7 @@ export default async function AlertsPage({
           some: { unresolved: false, package: { ecosystem: { in: [...ECOSYSTEMS] } } },
         },
       },
-      select: { securityScannedAt: true, includedChangedAt: true },
+      select: { securityScannedAt: true, includedChangedAt: true, lastScannedAt: true },
     }),
     activeInstallationIds(getDb(), ctx.orgId),
   ]);
@@ -178,9 +178,7 @@ export default async function AlertsPage({
           plural(repoCount, "repo"),
           scopeName,
           ...(checks.checkedAt ? [`checked against OSV ${ago(now, checks.checkedAt)}`] : []),
-          ...(checks.pending > 0
-            ? [`${plural(checks.pending, "repo")} waiting for the first check`]
-            : []),
+          ...(checks.pending > 0 ? [`${plural(checks.pending, "repo")} waiting for a check`] : []),
         ].join(" · ")}
         title="Alerts"
         sub="Same-day emails when a new critical or high advisory hits a package you run, plus the backlog from your first scan."
@@ -212,7 +210,7 @@ export default async function AlertsPage({
           <Card className="rise [--i:1]">
             <EmptyState
               icon={<ShieldCheck strokeWidth={1.4} />}
-              title={checks.pending > 0 ? "First security check pending" : "No advisories"}
+              title={checks.pending > 0 ? "Security check pending" : "No advisories"}
               action={<ConnectReposButton />}
             >
               {checks.pending > 0 &&

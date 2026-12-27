@@ -26,22 +26,28 @@ describe("alertSectionOf", () => {
 
 describe("securityCheckState", () => {
   const at = (iso: string) => new Date(iso);
+  const repo = (
+    checked: string | null,
+    changed: { included?: string; uploaded?: string } = {}
+  ) => ({
+    securityScannedAt: checked ? at(checked) : null,
+    includedChangedAt: changed.included ? at(changed.included) : null,
+    lastScannedAt: changed.uploaded ? at(changed.uploaded) : null,
+  });
 
-  it("counts repos without a check since they joined a stream, and the oldest check", () => {
+  it("counts repos not checked since they joined a stream or uploaded, and the oldest check", () => {
     expect(
       securityCheckState([
-        { securityScannedAt: null, includedChangedAt: null },
-        {
-          securityScannedAt: at("2026-12-26T04:00:00Z"),
-          includedChangedAt: at("2026-12-27T09:00:00Z"),
-        },
-        { securityScannedAt: at("2026-12-27T08:00:00Z"), includedChangedAt: null },
-        {
-          securityScannedAt: at("2026-12-27T04:00:00Z"),
-          includedChangedAt: at("2026-12-01T00:00:00Z"),
-        },
+        repo(null, { uploaded: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-26T04:00:00Z", { included: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-26T04:00:00Z", { uploaded: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-27T08:00:00Z"),
+        repo("2026-12-27T04:00:00Z", {
+          included: "2026-12-01T00:00:00Z",
+          uploaded: "2026-12-27T03:30:00Z",
+        }),
       ])
-    ).toEqual({ pending: 2, checkedAt: at("2026-12-27T04:00:00Z") });
+    ).toEqual({ pending: 3, checkedAt: at("2026-12-27T04:00:00Z") });
   });
 
   it("has nothing to say without repos OSV can check", () => {

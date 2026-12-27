@@ -179,11 +179,13 @@ export function repoConnections(
 export interface CheckableRepo {
   securityScannedAt: Date | null;
   includedChangedAt: Date | null;
+  /** The last upload: a check before it saw the versions of an older snapshot. */
+  lastScannedAt: Date | null;
 }
 
 /**
  * How current the Alerts lists are, over the stream's repos with versions OSV can place: how many
- * still wait for their first check (an empty list says nothing about them yet), and the oldest
+ * wait for a check of the versions they have now (an empty list says nothing about them yet), and the oldest
  * last check of the others.
  */
 export function securityCheckState(repos: readonly CheckableRepo[]): {
@@ -192,8 +194,9 @@ export function securityCheckState(repos: readonly CheckableRepo[]): {
 } {
   let pending = 0;
   let checkedAt: Date | null = null;
-  for (const { securityScannedAt: at, includedChangedAt } of repos) {
-    if (!at || (includedChangedAt && includedChangedAt > at)) pending++;
+  for (const { securityScannedAt: at, includedChangedAt, lastScannedAt } of repos) {
+    const since = [includedChangedAt, lastScannedAt];
+    if (!at || since.some((changed) => changed && changed > at)) pending++;
     else if (!checkedAt || at < checkedAt) checkedAt = at;
   }
   return { pending, checkedAt };
