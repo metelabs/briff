@@ -7,7 +7,6 @@ import { resetEnvCache } from "@/lib/env";
 
 import { getAuth } from "./auth";
 import { TWO_FACTOR_ACCOUNT } from "./github-sign-in";
-import { endingOldSessions } from "./two-factor";
 
 vi.mock("@/lib/email/mailer", () => ({
   smtpConfig: () => null,
@@ -97,9 +96,7 @@ describe.skipIf(!url)("two-factor sign-in", () => {
     // An abandoned setup must not lock anyone out.
     expect(await signedInAs(cookieOf(await signIn()))).toBe(userId);
 
-    const confirmed = await endingOldSessions(getDb(), userId, () =>
-      post("/two-factor/verify-totp", { code: appCode(secret) }, mine)
-    );
+    const confirmed = await post("/two-factor/verify-totp", { code: appCode(secret) }, mine);
     expect(confirmed.status).toBe(200);
     expect(await signedInAs(cookieOf(confirmed))).toBe(userId);
     expect(await signedInAs(other)).toBeNull();
@@ -110,6 +107,7 @@ describe.skipIf(!url)("two-factor sign-in", () => {
   });
 
   it("gives no session for the password alone", async () => {
+    const [before] = await getDb().session.findMany({ where: { userId }, select: { id: true } });
     const first = await signIn();
     expect(await first.json()).toMatchObject({ twoFactorRedirect: true });
     const pending = cookieOf(first);
@@ -119,6 +117,8 @@ describe.skipIf(!url)("two-factor sign-in", () => {
     expect((await post("/two-factor/verify-totp", { code: wrong }, pending)).status).toBe(401);
     const right = await post("/two-factor/verify-totp", { code: appCode(secret) }, pending);
     expect(await signedInAs(cookieOf(right))).toBe(userId);
+    // Signing in here leaves the other devices alone.
+    expect(await getDb().session.count({ where: { id: before.id } })).toBe(1);
     // The finished sign-in cannot be used again.
     expect((await post("/two-factor/verify-totp", { code: appCode(secret) }, pending)).status).toBe(
       401

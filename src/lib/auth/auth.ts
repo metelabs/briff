@@ -12,6 +12,7 @@ import { log } from "@/lib/log";
 import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
+import { endSessionsWithoutCode } from "./two-factor";
 import { VERIFIED_CALLBACK, VERIFY_LINK_SECONDS } from "./verify-link";
 import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED, TWO_FACTOR_ACCOUNT } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
@@ -67,6 +68,7 @@ function createAuth() {
           });
         }
       }),
+      after: createAuthMiddleware((ctx) => endSessionsWithoutCode(db, ctx)),
     },
     emailAndPassword: {
       enabled: true,

@@ -2,18 +2,28 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 
+/** What an after-hook of Better Auth knows about the request. */
+interface AuthResult {
+  path: string;
+  context: {
+    /** The session the request came with. */
+    session: { user: { id: string } } | null;
+    /** The one it leaves with, when a new one was made. */
+    newSession: { session: { token: string }; user: { id: string } } | null;
+  };
+}
+
 /**
- * Runs the confirmation that turns the second factor on, then ends every session from before it:
- * those devices never gave a code. The confirming device got a new session from Better Auth
- * (dated like its old one, so age cannot tell them apart).
+ * Ends every other session once a first code turned the second factor on: those devices never gave
+ * one. Better Auth then swaps the session of the confirming device; a sign-in with a code makes a
+ * new session too, but comes without one.
  */
-export async function endingOldSessions<T>(
+export async function endSessionsWithoutCode(
   db: PrismaClient,
-  userId: string,
-  confirm: () => Promise<T>
-): Promise<T> {
-  const before = await db.session.findMany({ where: { userId }, select: { id: true } });
-  const result = await confirm();
-  await db.session.deleteMany({ where: { id: { in: before.map((s) => s.id) } } });
-  return result;
+  { path, context: { session, newSession } }: AuthResult
+): Promise<void> {
+  if (path !== "/two-factor/verify-totp" || !session || !newSession) return;
+  await db.session.deleteMany({
+    where: { userId: newSession.user.id, token: { not: newSession.session.token } },
+  });
 }

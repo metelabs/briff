@@ -7,8 +7,6 @@ import { encode } from "uqr";
 import { getAuth } from "@/lib/auth/auth";
 import { authHeaders } from "@/lib/auth/request-headers";
 import { requireOrgContext } from "@/lib/auth/session";
-import { endingOldSessions } from "@/lib/auth/two-factor";
-import { getDb } from "@/lib/db/client";
 import { log } from "@/lib/log";
 
 export interface TwoFactorSetup {
@@ -70,10 +68,7 @@ export async function confirmTwoFactorAction(
   const code = String(form.get("code") ?? "").replace(/\s/g, "");
   if (!/^\d{6}$/.test(code)) return { error: "Enter the 6 digits from your app." };
   try {
-    const headers = await authHeaders();
-    await endingOldSessions(getDb(), ctx.userId, () =>
-      getAuth().api.verifyTOTP({ body: { code }, headers })
-    );
+    await getAuth().api.verifyTOTP({ body: { code }, headers: await authHeaders() });
   } catch (err) {
     log.warn({ err, userId: ctx.userId }, "auth: two-factor confirmation failed");
     return { error: errorOf(err) };
