@@ -1,12 +1,7 @@
 import { after } from "next/server";
 
 import { getDb } from "@/lib/db/client";
-import {
-  handlePaddleEvent,
-  MAX_WEBHOOK_BYTES,
-  returnedMoney,
-  verifyPaddleEvent,
-} from "@/lib/billing/webhook";
+import { handlePaddleEvent, MAX_WEBHOOK_BYTES, verifyPaddleEvent } from "@/lib/billing/webhook";
 import { getEnv } from "@/lib/env";
 import { readCapped } from "@/lib/http/read-capped";
 import { log } from "@/lib/log";
@@ -59,8 +54,6 @@ export async function POST(request: Request): Promise<Response> {
       authSecret: env.BETTER_AUTH_SECRET,
     });
     log.info({ eventId: event.eventId, type: event.eventType, result }, "billing webhook");
-    const returned = result === "duplicate" ? null : returnedMoney(event);
-    if (returned) alertAdmin(returned.jobType, returned.headline, returned.summary, null);
     return Response.json({ ok: true, result });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

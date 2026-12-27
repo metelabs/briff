@@ -6,6 +6,7 @@ import { withOrg } from "@/lib/db/with-org";
 import { renderBillingEmail, type BillingEmail } from "@/lib/email/billing-email";
 import { sendMail } from "@/lib/email/mailer";
 import { getEnv, isCloud } from "@/lib/env";
+import { sendOpsAlert } from "@/lib/ops/alerts";
 import { PLAN_IDS } from "@/lib/plans";
 import type { JobContext, JobResult } from "@/worker/types";
 
@@ -34,12 +35,24 @@ const noticeSchema = z.object({ orgId: z.string().min(1), userId: z.string().min
   ])
 );
 
+const operatorSchema = z.object({
+  operator: z.object({ jobType: z.string(), headline: z.string(), summary: z.string() }),
+});
+
 /**
  * billing-notify: one billing email to one owner of the org (queueNotices makes one job per
  * owner in the transaction that made the change). A failed send throws, so the runner retries
- * this owner's email only; an owner who left or lost the role since is skipped.
+ * this owner's email only; an owner who left or lost the role since is skipped. An `operator`
+ * payload is an ops alert instead (a refund or chargeback, webhook.ts).
  */
 export async function billingNotify(ctx: JobContext): Promise<JobResult> {
+  const operator = operatorSchema.safeParse(ctx.payload);
+  if (operator.success) {
+    const alert = { kind: "failed" as const, at: new Date(), ...operator.data.operator };
+    const outcome = await sendOpsAlert(ctx.db, alert, ctx.log, new Date(), ctx.heartbeat);
+    if (outcome === "failed") throw new Error("billing-notify: operator alert failed");
+    return { counts: { [outcome]: 1 } };
+  }
   const notice = noticeSchema.parse(ctx.payload);
   const scoped = withOrg(ctx.db, notice.orgId);
   const [org, owner] = await Promise.all([

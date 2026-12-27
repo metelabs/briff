@@ -21,6 +21,7 @@ import {
   queueNotices,
   resolveSubscriptionOrg,
   type BillingTx,
+  type OperatorNotice,
 } from "./sync";
 
 // POST /api/billing/paddle (docs/BILLING.md): the route verifies the signature, then hands the
@@ -50,9 +51,7 @@ const RECORDED_EVENTS: ReadonlySet<string> = new Set([
 const RETURNED_MONEY: ReadonlySet<string> = new Set(["refund", "chargeback", "chargeback_warning"]);
 
 /** The operator's alert for an approved refund or chargeback, else null. */
-export function returnedMoney(
-  event: EventEntity
-): { jobType: string; headline: string; summary: string } | null {
+function returnedMoney(event: EventEntity): OperatorNotice | null {
   if (
     event.eventType !== EventName.AdjustmentCreated &&
     event.eventType !== EventName.AdjustmentUpdated
@@ -64,7 +63,7 @@ export function returnedMoney(
   return {
     // Per adjustment: a second refund on the same day is news too.
     jobType: `paddle-adjustment:${a.id}`,
-    headline: `Billing: ${a.type} ${what}`,
+    headline: `Billing: ${a.type} ${what} on ${a.transactionId}`,
     summary: `Paddle approved a ${a.type} ${what} on transaction ${a.transactionId}${a.subscriptionId ? ` (subscription ${a.subscriptionId})` : ""}. The plan stays as it is: cancel the subscription in Paddle if the customer should lose it.`,
   };
 }
@@ -163,8 +162,26 @@ async function processEvent(
   if (event.eventType === EventName.TransactionCompleted) {
     return linkCustomer(db, event.eventId, event.data as TransactionNotification, options);
   }
-  const known = RECORDED_EVENTS.has(event.eventType) || returnedMoney(event) !== null;
-  return recordOnly(db, event.eventId, known ? "recorded" : "ignored");
+  const notice = returnedMoney(event);
+  if (notice)
+    return db.$transaction(async (tx) => {
+      if (!(await claim(tx, event.eventId))) return "duplicate";
+      // A job in this transaction: the event is never processed again, so the alert must survive.
+      await tx.job.create({
+        data: {
+          type: "billing-notify",
+          dedupeKey: `billing-notify:${event.eventId}`,
+          payload: { operator: { ...notice } },
+        },
+      });
+      await markProcessed(tx, event.eventId);
+      return "recorded";
+    });
+  return recordOnly(
+    db,
+    event.eventId,
+    RECORDED_EVENTS.has(event.eventType) ? "recorded" : "ignored"
+  );
 }
 
 /** Marks an event processed that changes nothing. */

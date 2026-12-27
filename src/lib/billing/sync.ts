@@ -30,6 +30,13 @@ export type BillingNotice =
   | { kind: "payment-failed"; plan: PlanId }
   | { kind: "canceled"; plan: PlanId; endsAt: string };
 
+/** An ops alert sent by a billing-notify job. */
+export interface OperatorNotice {
+  jobType: string;
+  headline: string;
+  summary: string;
+}
+
 /** Serialises billing writes of one org (webhook deliveries, billing-check, admin). */
 export async function lockOrgBilling(tx: Pick<OrgDb, "$queryRaw">, orgId: string): Promise<void> {
   await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(hashtext(${`billing-org:${orgId}`}))`;

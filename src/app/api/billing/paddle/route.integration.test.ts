@@ -12,10 +12,12 @@ import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { createOrgForUser } from "@/lib/org";
 import { resetEnvCache } from "@/lib/env";
+import { log } from "@/lib/log";
 
 const hooks = vi.hoisted(() => ({
   after: [] as (() => Promise<void>)[],
   alerts: [] as { jobType: string; headline?: string }[],
+  outcome: "sent",
 }));
 vi.mock("next/server", async (original) => ({
   ...(await original<typeof import("next/server")>()),
@@ -24,11 +26,12 @@ vi.mock("next/server", async (original) => ({
 vi.mock("@/lib/ops/alerts", () => ({
   sendOpsAlert: async (_db: unknown, alert: { jobType: string; headline?: string }) => {
     hooks.alerts.push(alert);
-    return "sent";
+    return hooks.outcome;
   },
 }));
 
 const { POST } = await import("./route");
+const { billingNotify } = await import("@/lib/billing/jobs");
 
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "pdl_ntfset_test_secret";
@@ -371,11 +374,21 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     expect(await result(await deliver(refund))).toBe("recorded");
     expect(await result(await deliver(refund))).toBe("duplicate");
     await deliver(adjustment("adj4", { id: `adj_${suffix}_b`, action: "chargeback" }));
-    await Promise.all(hooks.after.map((fn) => fn()));
+    const db = getDb();
+    const jobs = await db.job.findMany({
+      where: { type: "billing-notify", dedupeKey: { contains: `evt_${suffix}_adj` } },
+      orderBy: { createdAt: "asc" },
+    });
+    const run = (payload: (typeof jobs)[number]["payload"]) =>
+      billingNotify({ db, log, jobId: "j", payload, heartbeat: async () => {} });
+    for (const job of jobs) await run(job.payload);
     expect(hooks.alerts.map((a) => a.headline)).toEqual([
-      "Billing: full refund",
-      "Billing: full chargeback",
+      "Billing: full refund on txn_1",
+      "Billing: full chargeback on txn_1",
     ]);
+    hooks.outcome = "failed";
+    await expect(run(jobs[0].payload)).rejects.toThrow("operator alert failed");
+    hooks.outcome = "sent";
   });
 
   it("stores and ignores unknown and informational events", async () => {
