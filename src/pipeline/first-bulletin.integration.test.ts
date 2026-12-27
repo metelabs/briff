@@ -86,7 +86,7 @@ describe.skipIf(!url)("first edition after the first scan", () => {
           sourceId,
           title: `acme-ui-${suffix} ${version}`,
           url: `https://github.com/first-${suffix}/ui/releases/tag/${version}`,
-          rawText: "Drops an old API.",
+          rawText: "Breaking: drops an old API.",
           contentHash: `first-${version}-${suffix}`,
           publishedAt: new Date(Date.now() - age * DAY),
         },
@@ -149,8 +149,7 @@ describe.skipIf(!url)("first edition after the first scan", () => {
   });
 
   it("is queued once ever and writes an edition with the week's items", async () => {
-    await scheduleFirstBulletin(db, orgId, TUESDAY);
-    await scheduleFirstBulletin(db, orgId, TUESDAY);
+    await Promise.all([1, 2, 3].map(() => scheduleFirstBulletin(db, orgId, TUESDAY)));
     const [job, ...rest] = await jobs();
     expect(rest).toHaveLength(0);
     expect(job).toMatchObject({ type: "first-bulletin", payload: { orgId } });
@@ -163,6 +162,12 @@ describe.skipIf(!url)("first edition after the first scan", () => {
     expect(bulletins[0].items).toHaveLength(1);
     // A retry finds this week's edition unchanged.
     expect((await run()).counts).toMatchObject({ generated: 0, unchanged: 1 });
+
+    // An item the queued triage-items has not got to yet: the job triages it itself.
+    await withOrg(db, orgId).bulletin.deleteMany({});
+    await db.itemTriage.deleteMany({ where: { item: { sourceId } } });
+    expect((await run()).counts).toMatchObject({ generated: 1 });
+    expect(await withOrg(db, orgId).bulletinItem.count()).toBe(1);
 
     await db.job.update({ where: { id: job.id }, data: { status: "succeeded" } });
     await withOrg(db, orgId).bulletin.deleteMany({});

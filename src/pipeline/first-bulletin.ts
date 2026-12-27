@@ -2,12 +2,13 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { scheduleJob } from "@/lib/jobs/queue";
+import { enqueueJobOnceIn } from "@/lib/jobs/queue";
 import { firstBulletinKey } from "@/lib/scan/follow-up";
 import type { JobContext, JobResult } from "@/worker/types";
 
 import { nextBulletinAt } from "./home";
 import { weekStartOf } from "./bulletin";
+import { triageItems } from "./triage";
 import { writeBulletins } from "./weekly";
 
 // Someone who connects a repo on Tuesday should not wait until Monday to see what Briff does.
@@ -27,7 +28,7 @@ async function isWaiting(db: PrismaClient, orgId: string): Promise<boolean> {
   return bulletins === 0 && streams > 0;
 }
 
-/** Queues the org's first edition, once ever. */
+/** Queues the org's first edition, once ever, however many scan runs get here at once. */
 export async function scheduleFirstBulletin(
   db: PrismaClient,
   orgId: string,
@@ -35,17 +36,45 @@ export async function scheduleFirstBulletin(
 ): Promise<void> {
   if (nextBulletinAt(now).getTime() - now.getTime() < MONDAY_IS_NEAR_MS) return;
   if ((await withOrg(db, orgId).bulletin.count()) > 0 || !(await isWaiting(db, orgId))) return;
-  const dedupeKey = firstBulletinKey(orgId);
-  const ran = await db.job.count({ where: { dedupeKey, status: { not: "pending" } } });
-  if (ran > 0) return;
-  await scheduleJob(db, "first-bulletin", { dedupeKey, runAfter: now, payload: { orgId } });
+  await db.$transaction((tx) =>
+    enqueueJobOnceIn(tx, "first-bulletin", {
+      dedupeKey: firstBulletinKey(orgId),
+      runAfter: now,
+      payload: { orgId },
+    })
+  );
 }
 
-/** first-bulletin: this week's edition for one org; a retry only sends what is still unsent. */
+/**
+ * first-bulletin: this week's edition for one org; a retry only sends what is still unsent. It
+ * triages first itself: an edition sees only triaged items, and the queued triage-items job may
+ * still run in another worker or wait for a retry.
+ */
 export async function firstBulletin(ctx: JobContext): Promise<JobResult> {
   const payload = ctx.payload as { orgId?: unknown } | null;
   const orgId = payload?.orgId;
   if (typeof orgId !== "string") throw new Error("first-bulletin: payload needs an orgId");
   if (!(await isWaiting(ctx.db, orgId))) return { counts: { skipped: 1 } };
-  return writeBulletins(ctx, orgId);
+  const triage = await triageItems(ctx);
+  const failed = triage.counts?.batchErrors ?? 0;
+  if (failed > 0 && (ctx.attempt ?? 1) < (ctx.maxAttempts ?? 1)) {
+    throw new Error(`first-bulletin: ${failed} triage batches failed`);
+  }
+  const edition = await writeBulletins(ctx, orgId);
+  return {
+    counts: { ...edition.counts, triaged: triage.counts?.triaged ?? 0 },
+    tokens: mergeTokens(triage.tokens, edition.tokens),
+  };
+}
+
+function mergeTokens(...parts: JobResult["tokens"][]): Record<string, number | boolean> {
+  const merged: Record<string, number | boolean> = {};
+  for (const [key, value] of parts.flatMap((p) => Object.entries(p ?? {}))) {
+    const have = merged[key];
+    merged[key] =
+      typeof value === "number"
+        ? value + (typeof have === "number" ? have : 0)
+        : value || have === true;
+  }
+  return merged;
 }

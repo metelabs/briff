@@ -264,6 +264,7 @@ export async function collectSources({
     }
   }
 
+  let backfillError: unknown = null;
   if (rematchOrgId) {
     try {
       const backfill = await backfillMatches(db, rematchOrgId, serviceIds, now, heartbeat);
@@ -271,6 +272,7 @@ export async function collectSources({
       counts.backfillUpdated = backfill.updated;
     } catch (err) {
       if (err instanceof JobLockLostError) throw err;
+      backfillError = err;
       counts.rematchErrors++;
       log.error({ err, orgId: rematchOrgId }, "collect: matching the last week's items failed");
     }
@@ -291,7 +293,8 @@ export async function collectSources({
 
   // Triage follows every collect; it only picks up matched, untriaged items.
   await enqueueJob(db, "triage-items");
-  // After triage in the queue, so the edition has the items matched just now.
+  // The first edition is written once: this run is retried rather than let it miss the last week.
+  if (backfillError) throw backfillError;
   if (rematchOrgId) await scheduleFirstBulletin(db, rematchOrgId, new Date());
 
   log.info({ ...counts, ...urgent }, "collect: done");
