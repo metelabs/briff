@@ -6,4 +6,4 @@ dependencies:
     sdk: flutter
   dio: ^4.0.0
 dev_dependencies:
-  archive: ^3.3.1
+  archive: ^3.3.8
