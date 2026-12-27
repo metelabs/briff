@@ -373,10 +373,11 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     const refund = adjustment("adj3", {});
     expect(await result(await deliver(refund))).toBe("recorded");
     expect(await result(await deliver(refund))).toBe("duplicate");
+    await deliver(adjustment("adj3-later", {}));
     await deliver(adjustment("adj4", { id: `adj_${suffix}_b`, action: "chargeback" }));
     const db = getDb();
     const jobs = await db.job.findMany({
-      where: { type: "billing-notify", dedupeKey: { contains: `evt_${suffix}_adj` } },
+      where: { type: "billing-notify", dedupeKey: { contains: `adj_${suffix}` } },
       orderBy: { dedupeKey: "asc" },
     });
     const run = (payload: (typeof jobs)[number]["payload"]) =>

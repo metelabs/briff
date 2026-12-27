@@ -11,6 +11,7 @@ import {
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { enqueueJobOnceIn } from "@/lib/jobs/queue";
 
 import type { PaddleEnv } from "./catalog";
 import { signedOrgId } from "./org-link";
@@ -167,12 +168,10 @@ async function processEvent(
     return db.$transaction(async (tx) => {
       if (!(await claim(tx, event.eventId))) return "duplicate";
       // A job in this transaction: the event is never processed again, so the alert must survive.
-      await tx.job.create({
-        data: {
-          type: "billing-notify",
-          dedupeKey: `billing-notify:${event.eventId}`,
-          payload: { operator: { ...notice } },
-        },
+      // Once per adjustment: a later update of the same one is no news.
+      await enqueueJobOnceIn(tx, "billing-notify", {
+        dedupeKey: `billing-notify:${notice.jobType}`,
+        payload: { operator: { ...notice } },
       });
       await markProcessed(tx, event.eventId);
       return "recorded";
