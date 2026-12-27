@@ -67,6 +67,8 @@ export const serverEnvSchema = z.object({
   // The app's OAuth client: proves the installing user can access the installation.
   GITHUB_APP_CLIENT_ID: optionalString,
   GITHUB_APP_CLIENT_SECRET: optionalString,
+  // "Continue with GitHub" through the same OAuth client; needs a second callback URL on the app.
+  GITHUB_SIGN_IN: booleanFlag(false),
   BRIFF_MODEL_TRIAGE: optionalString.transform((v) => v ?? "claude-haiku-5-5"),
   BRIFF_MODEL_SYNTHESIS: optionalString.transform((v) => v ?? "claude-sonnet-5-5"),
   BRIFF_URGENT_EMAIL: booleanFlag(true),

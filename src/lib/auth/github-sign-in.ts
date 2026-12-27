@@ -1,0 +1,23 @@
+import type { ServerEnv } from "@/lib/env";
+
+/** The GitHub App's OAuth client as a sign-in provider, or null when it is off or incomplete. */
+export function githubSignIn(
+  env: Pick<ServerEnv, "GITHUB_SIGN_IN" | "GITHUB_APP_CLIENT_ID" | "GITHUB_APP_CLIENT_SECRET">
+): { clientId: string; clientSecret: string } | null {
+  const { GITHUB_APP_CLIENT_ID: clientId, GITHUB_APP_CLIENT_SECRET: clientSecret } = env;
+  return env.GITHUB_SIGN_IN && clientId && clientSecret ? { clientId, clientSecret } : null;
+}
+
+const MESSAGES: Record<string, string> = {
+  account_not_linked:
+    "An account with this email address already exists. Sign in with your password, verify the address under Settings, then use GitHub.",
+  email_not_found:
+    "GitHub did not share an email address. Add a verified one to your GitHub account, or sign up with your email.",
+  access_denied: "GitHub sign-in was cancelled.",
+};
+
+/** What /login says for the `error` code the callback came back with; null without one. */
+export function githubSignInError(code: string | undefined): string | null {
+  if (!code) return null;
+  return MESSAGES[code] ?? "GitHub sign-in did not work. Try again, or use your email.";
+}

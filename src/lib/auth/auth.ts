@@ -11,6 +11,7 @@ import { log } from "@/lib/log";
 import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
+import { githubSignIn } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
 import {
   accountSignInAllowed,
@@ -26,6 +27,7 @@ export const VERIFIED_CALLBACK = "/settings?verified=1";
 function createAuth() {
   const env = getEnv();
   const db = getDb();
+  const github = githubSignIn(env);
 
   return betterAuth({
     appName: "Briff",
@@ -74,6 +76,14 @@ function createAuth() {
         );
       },
     },
+    ...(github ? { socialProviders: { github } } : {}),
+    account: {
+      updateAccountOnSignIn: false,
+      // A GitHub account joins an existing one only when both sides proved the address: else
+      // whoever signed up first with someone's address would share the account with them.
+      accountLinking: { enabled: true, trustedProviders: [], requireLocalEmailVerified: true },
+    },
+    onAPIError: { errorURL: "/login" },
     emailVerification: {
       sendOnSignUp: true,
       // The link proves the address, not who chose the password: whoever opens it signs in with
@@ -86,6 +96,14 @@ function createAuth() {
     },
     user: { changeEmail: { enabled: true } },
     databaseHooks: {
+      account: {
+        create: {
+          // Signing in needs the GitHub user once; its tokens are never kept.
+          before: async (account) => ({
+            data: { ...account, accessToken: null, refreshToken: null, idToken: null },
+          }),
+        },
+      },
       user: {
         create: {
           // The first account can always bootstrap a closed instance, and an invite is

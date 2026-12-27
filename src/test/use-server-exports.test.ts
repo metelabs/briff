@@ -81,6 +81,7 @@ describe('"use server" modules', () => {
     const PUBLIC = new Set([
       "signInAction",
       "signUpAction",
+      "githubSignInAction",
       "requestPasswordResetAction",
       "resetPasswordAction",
       "signOutAction",

@@ -118,7 +118,7 @@ the environment of the web and worker services. About 10 minutes.
      ```
    - **Permissions → Repository permissions**: **Contents: Read-only**, **Metadata:
      Read-only** (GitHub sets Metadata itself). Everything else: No access. No organisation
-     or account permissions.
+     or account permissions (one is needed for [Sign in with GitHub](#sign-in-with-github)).
    - **Subscribe to events**: **Push**. (Installation and installation repositories events
      are always sent to apps; there is no checkbox for them.)
    - **Where can this GitHub App be installed?**: **Any account**.
@@ -143,6 +143,26 @@ the environment of the web and worker services. About 10 minutes.
    ```
    The literal PEM also works (`-----BEGIN ... -----` with `\n` for newlines); base64 avoids
    quoting trouble.
+
+### Sign in with GitHub
+
+Optional. People can sign in and sign up with their GitHub account through the same app. Briff reads
+the name, the avatar address and the email addresses once per sign-in; the token is not stored, and
+signing in gives Briff no access to any repo.
+
+1. The app's page → **General** → **Callback URL** → **Add Callback URL**:
+   `https://briff.example.com/api/auth/callback/github`. Keep the first one. → **Save changes**.
+2. **Permissions & events** → **Account permissions** → **Email addresses: Read-only** → **Save
+   changes**. (Installed accounts are not asked again: it is a permission of the person signing in.)
+3. Add `GITHUB_SIGN_IN=true` to the environment of the **web** service and restart it.
+4. Check: `/login` shows **Continue with GitHub**. Sign in with an account whose GitHub email is new to
+   Briff: you should land on onboarding.
+
+| What you see                                                   | Cause and fix                                                                                                                                                   |
+| -------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub says the `redirect_uri` is not associated with this app | Step 1 is missing, or `BETTER_AUTH_URL` has another host                                                                                                        |
+| "GitHub did not share an email address"                        | Step 2 is missing                                                                                                                                               |
+| "An account with this email address already exists"            | That account never verified its address. Verify it, then GitHub joins it. This stops a stranger who signed up with your address first from sharing your account |
 
 ### App description
 

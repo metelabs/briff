@@ -3,12 +3,13 @@
 import Link from "next/link";
 import { useActionState } from "react";
 
+import { GitHubMark } from "@/components/icons/github";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useResultToast } from "@/components/ui/toast";
 
-import { type AuthFormState, signInAction, signUpAction } from "./actions";
+import { type AuthFormState, githubSignInAction, signInAction, signUpAction } from "./actions";
 import { type AuthMode, signupFooter } from "./signup-state";
 
 const INITIAL: AuthFormState = { error: null };
@@ -27,9 +28,13 @@ interface AuthFormProps {
   /** Set by the route (/signup, an invite for a new address), never toggled in place. */
   signup: boolean;
   invite?: AuthInvite;
+  /** GITHUB_SIGN_IN is on. Not offered for an invite (its address decides) or the first account. */
+  github?: boolean;
+  /** Why the last GitHub sign-in did not work. */
+  notice?: string | null;
 }
 
-export function AuthForm({ mode, allowSignup, signup, invite }: AuthFormProps) {
+export function AuthForm({ mode, allowSignup, signup, invite, github, notice }: AuthFormProps) {
   const signingUp = mode === "bootstrap" || signup;
   const [signInState, signIn, signInPending] = useActionState(signInAction, INITIAL);
   const [signUpState, signUp, signUpPending] = useActionState(signUpAction, INITIAL);
@@ -59,6 +64,27 @@ export function AuthForm({ mode, allowSignup, signup, invite }: AuthFormProps) {
     <>
       <h1 className="type-page rise mb-2 [font-size:clamp(28px,6vw,36px)]">{title}</h1>
       <p className="text-fg-muted rise mb-6 text-[15px] [--i:1]">{lead}</p>
+      {notice && (
+        <p
+          role="alert"
+          className="bg-upgrade-soft text-upgrade rounded-inset mb-4 px-3 py-2 text-[13.5px]"
+        >
+          {notice}
+        </p>
+      )}
+      {github && !invite && mode !== "bootstrap" && (
+        <form action={githubSignInAction} className="rise [--i:2]">
+          <Button type="submit" variant="secondary" size="lg" className="w-full">
+            <GitHubMark className="size-4" />
+            Continue with GitHub
+          </Button>
+          <p className="text-fg-muted my-4 flex items-center gap-3 text-[12.5px]">
+            <span aria-hidden className="bg-line h-px flex-1" />
+            or with your email
+            <span aria-hidden className="bg-line h-px flex-1" />
+          </p>
+        </form>
+      )}
       <form action={signingUp ? signUp : signIn} className="rise flex flex-col gap-4 [--i:2]">
         {invite && <input type="hidden" name="invite" value={invite.token} />}
         {signingUp && (
