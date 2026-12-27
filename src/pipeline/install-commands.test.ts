@@ -3,6 +3,19 @@ import { describe, expect, it } from "vitest";
 import { installCommand, whyCommand } from "./install-commands";
 
 describe("installCommand / whyCommand", () => {
+  it("quotes a name a shell would read, and leaves ordinary names alone", () => {
+    const odd = "x;echo $(id)";
+    for (const ecosystem of ["npm", "Packagist", "Go", "PyPI"] as const) {
+      for (const command of [installCommand(ecosystem, odd, "1.2.3"), whyCommand(ecosystem, odd)])
+        expect(command.replace(/'[^']*'/g, "")).not.toMatch(/[;$()]/);
+    }
+    expect(installCommand("Go", odd, "1.2.3", { requirement: "a b" })).toBe(
+      "go mod edit '-replace=a b=x;echo $(id)@v1.2.3' && go mod tidy"
+    );
+    expect(installCommand("npm", "@acme/ui", "1.2.3")).toBe("npm i @acme/ui@1.2.3");
+    expect(whyCommand("npm", "@acme/ui")).toBe("npm ls @acme/ui");
+  });
+
   it("speaks each ecosystem's tool, npm by default", () => {
     expect(installCommand(undefined, "next", "16.3.8")).toBe("npm i next@16.3.8");
     expect(installCommand("npm", "@acme/ui", "2.1.0")).toBe("npm i @acme/ui@2.1.0");

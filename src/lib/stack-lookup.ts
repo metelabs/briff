@@ -35,7 +35,8 @@ const SUGGESTIONS = 8;
 export async function suggestPackages(
   db: PrismaClient,
   ecosystem: PickableEcosystem,
-  query: string
+  query: string,
+  mayAsk: () => boolean = () => true
 ): Promise<PackageSuggestions> {
   const name = normalizePickedName(ecosystem, query);
   const prefix = query.trim();
@@ -58,6 +59,7 @@ export async function suggestPackages(
         ).map((p) => p.name);
   if (!name) return { known, exact: { status: "invalid" } };
   if (known.includes(name)) return { known, exact: { status: "found", name } };
+  if (!mayAsk()) return { known, exact: { status: "unverified", name } };
   const exact =
     ecosystem === GITHUB_ECOSYSTEM
       ? await checkGithubRepo(name)
@@ -79,9 +81,13 @@ async function registryLookup(ecosystem: Ecosystem, name: string): Promise<Exact
  * Whether a public GitHub repository exists, with its canonical `owner/repo`. Without a token
  * the API allows 60 requests an hour per IP; when it refuses, the name is accepted unverified.
  */
-export async function checkGithubRepo(raw: string): Promise<ExactLookup> {
+export async function checkGithubRepo(
+  raw: string,
+  mayAsk: () => boolean = () => true
+): Promise<ExactLookup> {
   const name = raw.trim();
   if (!isGithubRepoName(name)) return { status: "invalid" };
+  if (!mayAsk()) return { status: "unverified", name };
   const token = getEnv().GITHUB_TOKEN;
   try {
     const res = await fetchWithRetry(`https://api.github.com/repos/${name}`, {

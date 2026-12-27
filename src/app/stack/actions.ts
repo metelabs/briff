@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { requireOrgContext } from "@/lib/auth/session";
+import { lookupAllowed } from "@/lib/auth/signup-limit";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import {
@@ -122,14 +123,14 @@ export async function suggestPackagesAction(
   ecosystem: string,
   query: string
 ): Promise<PackageSuggestions> {
-  await requireOrgContext();
+  const ctx = await requireOrgContext();
   if (!isPickableEcosystem(ecosystem) || query.length > 300)
     return { known: [], exact: { status: "invalid" } };
-  return suggestPackages(getDb(), ecosystem, query);
+  return suggestPackages(getDb(), ecosystem, query, () => lookupAllowed(ctx.userId));
 }
 
 /** Checks a typed `owner/repo` tool against the GitHub API. */
 export async function checkToolAction(name: string) {
-  await requireOrgContext();
-  return checkGithubRepo(name.slice(0, 200));
+  const ctx = await requireOrgContext();
+  return checkGithubRepo(name.slice(0, 200), () => lookupAllowed(ctx.userId));
 }

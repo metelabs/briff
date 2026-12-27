@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { renderPasswordResetEmail, renderVerificationEmail } from "./account-email";
+import {
+  renderEmailChangeNotice,
+  renderPasswordResetEmail,
+  renderVerificationEmail,
+} from "./account-email";
 
 const RESET =
   "https://app.example.com/api/auth/reset-password/tok123?callbackURL=%2Freset-password";
@@ -25,6 +29,13 @@ describe("account emails", () => {
     expect(change.subject).toBe("Briff · confirm your new email address");
     expect(signUp.html).toContain("token=a.b.c&amp;callbackURL=%2Fsettings");
     expect(change.text).toContain(`Confirm new address: ${VERIFY}`);
+  });
+
+  it("tells the current address about a change and never to ignore it", () => {
+    const email = renderEmailChangeNotice("new@example.com", "https://app.example.com/");
+    expect(email.text).toContain("new@example.com");
+    expect(email.text).toContain("reset my password: https://app.example.com/forgot-password");
+    expect(email.text).not.toContain("ignore");
   });
 
   it("keeps the button readable in dark mode and the body at 16px on phones", () => {

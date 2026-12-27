@@ -159,6 +159,29 @@ describe.skipIf(!url)("account emails through Better Auth", () => {
     const changeMail = sent.findLast((m) => m.to === `new-${email}`);
     expect(changeMail?.subject).toBe("Briff · confirm your new email address");
 
+    const notice = sent.findLast((m) => m.to === email);
+    expect(notice?.subject).toBe("Briff · your account email is about to change");
+    expect(notice?.text).toContain(`new-${email}`);
+
+    // A password changed after the request cancels it; the same link would work before.
+    const link = linkIn(changeMail);
+    const credential = { userId: user.id, providerId: "credential" };
+    const { updatedAt } = await db.account.findFirstOrThrow({ where: credential });
+    await db.account.updateMany({
+      where: credential,
+      data: { updatedAt: new Date(Date.now() + 2000) },
+    });
+    const cancelled = await getAuth().handler(new Request(link));
+    expect(cancelled.headers.get("location")).toContain("error=CHANGE_CANCELLED");
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).email).toBe(email);
+    await db.account.updateMany({ where: credential, data: { updatedAt } });
+    const done = await getAuth().handler(new Request(link));
+    expect(done.headers.get("location")).toBe("/settings?verified=1");
+    expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).email).toBe(
+      `new-${email}`
+    );
+    await db.user.update({ where: { id: user.id }, data: { email } });
+
     const org = await db.org.findFirstOrThrow({ where: { name }, select: { id: true } });
     expect((await orgRecipients(db, org.id)).map((r) => r.userId)).toEqual([user.id]);
     await db.user.update({

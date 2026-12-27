@@ -3,6 +3,7 @@ import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import {
   renderDeliveryConfirmationEmail,
+  renderEmailChangeNotice,
   renderPasswordResetEmail,
   renderVerificationEmail,
 } from "@/lib/email/account-email";
@@ -46,7 +47,13 @@ export async function sendVerificationEmailTo(
 ) {
   const stored = await db.user.findUnique({ where: { id: user.id }, select: { email: true } });
   const kind = stored && stored.email !== user.email ? "change-email" : "sign-up";
-  const email = renderVerificationEmail(url, kind, getEnv().BETTER_AUTH_URL);
+  const instanceUrl = getEnv().BETTER_AUTH_URL;
+  if (stored && kind === "change-email") {
+    // First, so the owner hears about it even when the new address refuses its mail.
+    const notice = renderEmailChangeNotice(user.email, instanceUrl);
+    await deliver("change-email-notice", user.id, stored.email, notice, instanceUrl);
+  }
+  const email = renderVerificationEmail(url, kind, instanceUrl);
   await deliver(`verify-${kind}`, user.id, user.email, email, url);
 }
 
