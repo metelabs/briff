@@ -41,7 +41,7 @@ export const GITHUB_FLOW_MESSAGES: Record<GithubFlowStatus, { ok: boolean; text:
   },
   forbidden: {
     ok: false,
-    text: "Could not confirm that your GitHub account can access that installation. Sign in to GitHub as an account that can, then connect again.",
+    text: "Your GitHub account cannot connect that installation: it needs the account it belongs to, or access to every repo it covers. Sign in to GitHub as an owner, then connect again.",
   },
   "other-org": {
     ok: false,
