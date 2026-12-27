@@ -69,7 +69,7 @@ describe.skipIf(!url)("delivery address and unsubscribe against Postgres", () =>
   });
 
   it("sends mail to a new address only after its link was confirmed", async () => {
-    expect(await saveDeliveryEmail(db, id, "ops@example.com")).toBe("sent");
+    expect(await saveDeliveryEmail(db, id, "ops@example.com")).toMatchObject({ status: "sent" });
     expect(mail.sent.map((m) => m.to)).toEqual(["ops@example.com"]);
     expect((await recipient()).to).toBe(account);
     const token = linkToken();
@@ -86,20 +86,33 @@ describe.skipIf(!url)("delivery address and unsubscribe against Postgres", () =>
 
     expect(await confirmDeliveryEmail(db, secret, linkToken())).toBe(true);
     expect((await recipient()).to).toBe("team@example.com");
-    expect(await saveDeliveryEmail(db, id, "team@example.com")).toBe("unchanged");
+    expect(await saveDeliveryEmail(db, id, "team@example.com")).toMatchObject({
+      status: "unchanged",
+    });
     expect(mail.sent).toHaveLength(4);
   });
 
   it("goes back to the account email without a confirmation", async () => {
-    expect(await saveDeliveryEmail(db, id, account.toUpperCase())).toBe("account");
+    expect(await saveDeliveryEmail(db, id, account.toUpperCase())).toEqual({
+      status: "account",
+      saved: "",
+    });
     expect((await recipient()).to).toBe(account);
     expect(mail.sent).toHaveLength(0);
   });
 
   it("stops sending confirmations after five in an hour", async () => {
-    const results = [];
-    for (let i = 0; i < 5; i++) results.push(await saveDeliveryEmail(db, id, `a${i}@example.com`));
-    expect(results).toContain("limited");
+    let stored = "";
+    let limited = 0;
+    for (let i = 0; i < 6; i++) {
+      const res = await saveDeliveryEmail(db, id, `a${i}@example.com`);
+      if (res.status === "limited") {
+        // A refused save reports the address that is still stored, for the form's default.
+        limited++;
+        expect(res.saved).toBe(stored);
+      } else stored = res.saved;
+    }
+    expect(limited).toBeGreaterThan(0);
     await saveDeliveryEmail(db, id, "");
   });
 

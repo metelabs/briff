@@ -6,7 +6,11 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { sendDeliveryConfirmation } from "@/lib/auth/auth-email";
 import { deliveryConfirmationAllowed } from "@/lib/auth/signup-limit";
 
-export type DeliverySave = "account" | "unchanged" | "sent" | "failed" | "limited";
+export interface DeliverySave {
+  status: "account" | "unchanged" | "sent" | "failed" | "limited";
+  /** The stored address after the call; a refused save keeps the previous one. */
+  saved: string;
+}
 
 /**
  * Saves where a user's bulletins and alerts go. An address other than the account's gets a link
@@ -28,10 +32,12 @@ export async function saveDeliveryEmail(
       where: { id: userId },
       data: { deliveryEmail: null, deliveryEmailVerifiedAt: null, deliveryEmailNonce: null },
     });
-    return "account";
+    return { status: "account", saved: "" };
   }
-  if (address === user.deliveryEmail && user.deliveryEmailVerifiedAt) return "unchanged";
-  if (!deliveryConfirmationAllowed(userId)) return "limited";
+  if (address === user.deliveryEmail && user.deliveryEmailVerifiedAt)
+    return { status: "unchanged", saved: address };
+  if (!deliveryConfirmationAllowed(userId))
+    return { status: "limited", saved: user.deliveryEmail ?? "" };
   const nonce = randomUUID();
   await db.user.update({
     where: { id: userId },
@@ -43,5 +49,5 @@ export async function saveDeliveryEmail(
     deliveryEmail: address,
     nonce,
   });
-  return sent ? "sent" : "failed";
+  return { status: sent ? "sent" : "failed", saved: address };
 }

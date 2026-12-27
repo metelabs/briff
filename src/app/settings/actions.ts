@@ -55,7 +55,7 @@ export async function saveDeliveryAction(_prev: FormState, form: FormData): Prom
   if (!parsed.success)
     return { ok: false, message: "Enter a valid email address or leave it empty." };
   const deliveryEmail = parsed.data.deliveryEmail;
-  const saved = await saveDeliveryEmail(getDb(), ctx.userId, deliveryEmail);
+  const { status, saved } = await saveDeliveryEmail(getDb(), ctx.userId, deliveryEmail);
   revalidatePath("/settings");
   const message = {
     account: "Bulletins and alerts go to your account email.",
@@ -63,8 +63,8 @@ export async function saveDeliveryAction(_prev: FormState, form: FormData): Prom
     sent: `Open the link we sent to ${deliveryEmail}. Until then your mail goes to the account email.`,
     failed: "Saved, but the confirmation email could not be sent. Save again to retry.",
     limited: "Too many confirmation emails. Try again in an hour.",
-  }[saved];
-  return { ok: saved !== "failed" && saved !== "limited", message, saved: deliveryEmail };
+  }[status];
+  return { ok: status !== "failed" && status !== "limited", message, saved };
 }
 
 /** The member's weekly bulletin by email; security alerts are not affected. */
