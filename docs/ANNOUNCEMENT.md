@@ -210,10 +210,10 @@ Check before posting: docs/PRIVACY.md ("Outbound connections", "Repo names and t
 
    ```bash
    curl -s https://app.briff.dev/api/health | head -c 30; echo
-   gh release view -R metelabs/briff --json tagName,isLatest
+   gh release view -R metelabs/briff --json tagName -q .tagName
    ```
 
-   You should see: `{"ok":true,"db":"ok"` and the newest version.
+   You should see: `{"ok":true,"db":"ok"` and the version of the merged release PR.
 
 2. **The links work logged out.**
 

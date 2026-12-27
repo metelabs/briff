@@ -83,7 +83,9 @@ headline, a picture and at most two sentences per card.
      Links: `/privacy`, `/docs/trust/privacy` (docs/PRIVACY.md) and the repository.
 3. **How it works** (`#how`): three steps, each with a small SVG (`step-art.tsx`).
 4. **Who it is for** (`#who`): one message, three cards (side projects, a team's repos, client
-   work). Streams are `BulletinStream`; Slack comes from `PLANS.team.extras` on the hosted service.
+   work). Streams are `BulletinStream`; a Slack target can be limited
+   to one (docs/INTEGRATIONS.md), on the Team plan of the hosted service. The email goes to every
+   member, so the copy does not promise one per team.
 5. **Show, don't tell** (`#sample`): tabs over real components fed with fixtures: the sample
    bulletin (`sample-bulletin.ts`, `BulletinContent`), the PHP2Shell fix email (`MailFrame`),
    Stack (`StackCards` with `computeDrift` output) and Alerts (`AlertRow` with

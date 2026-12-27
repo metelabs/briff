@@ -378,12 +378,12 @@ export function AudienceSection({ pricing }: { pricing: boolean }) {
     {
       icon: Moon,
       title: "Side projects",
-      body: "The repo you have not opened since spring still runs something. Briff keeps reading its versions and writes only when one needs you.",
+      body: "The repo you have not opened since spring still runs something. Briff checks its versions against new advisories, so you do not have to remember it.",
     },
     {
       icon: Users,
       title: "A team's repos",
-      body: `One stream per team, each with its own Monday bulletin, so a fix reaches the people who own the repo. ${pricing ? `${PLANS.team.name} also posts to Slack.` : "Slack and webhooks work too."}`,
+      body: `Group repos into streams, each with its own Monday bulletin. ${pricing ? `The ${PLANS.team.name} plan posts` : "Post"} each one to the Slack channel of the people who own them.`,
     },
     {
       icon: Briefcase,
