@@ -82,8 +82,8 @@ export const PRIVACY: LegalDoc = {
             alerts, bulletins and the emails sent about them.
           </li>
           <li>
-            <b>Payments:</b> we never see card or bank details. Once paid plans open, Paddle handles
-            checkout and tells us the plan, the subscription status and its own customer id.
+            <b>Payments:</b> we never see card or bank details. Paddle handles checkout and tells us
+            the plan, the subscription status and its own customer id.
           </li>
         </ul>
       ),

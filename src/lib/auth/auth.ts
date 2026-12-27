@@ -12,7 +12,12 @@ import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
 import { inviteSignupFor } from "./invite-signup";
-import { authAttemptAllowed, authRateLimitRules, isLimitedAuthPath } from "./signup-limit";
+import {
+  accountSignInAllowed,
+  authAttemptAllowed,
+  authRateLimitRules,
+  isLimitedAuthPath,
+} from "./signup-limit";
 
 /** Where Better Auth sends the browser after an email link; relative to BETTER_AUTH_URL. */
 export const RESET_PASSWORD_PATH = "/reset-password";
@@ -36,7 +41,16 @@ function createAuth() {
     hooks: {
       before: createAuthMiddleware(async (ctx) => {
         if (!isLimitedAuthPath(ctx.path)) return;
-        if (!authAttemptAllowed(ctx.path, ctx.headers?.get("x-real-ip"))) {
+        const ip = ctx.headers?.get("x-real-ip");
+        const body: unknown = ctx.body;
+        const email =
+          ctx.path === "/sign-in/email" && typeof body === "object" && body && "email" in body
+            ? String(body.email)
+            : null;
+        if (
+          !authAttemptAllowed(ctx.path, ip) ||
+          (email !== null && !accountSignInAllowed(email, ip))
+        ) {
           throw new APIError("TOO_MANY_REQUESTS", {
             message:
               ctx.path === "/sign-up/email"
@@ -62,7 +76,9 @@ function createAuth() {
     },
     emailVerification: {
       sendOnSignUp: true,
-      autoSignInAfterVerification: true,
+      // The link proves the address, not who chose the password: whoever opens it signs in with
+      // the password (or resets it, which ends every session of someone who signed up first).
+      autoSignInAfterVerification: false,
       expiresIn: 24 * 3600,
       sendVerificationEmail: async ({ user, url }) => {
         await sendVerificationEmailTo(db, user, url);

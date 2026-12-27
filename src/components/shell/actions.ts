@@ -1,12 +1,13 @@
 "use server";
 
 import { APIError } from "better-auth/api";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getAuth, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { authHeaders } from "@/lib/auth/request-headers";
 import { ORG_COOKIE, requireOrgContext } from "@/lib/auth/session";
 import { log } from "@/lib/log";
 import { getDb } from "@/lib/db/client";
@@ -63,7 +64,7 @@ export async function resendVerificationAction(): Promise<ResendState> {
   try {
     await getAuth().api.sendVerificationEmail({
       body: { email: ctx.email, callbackURL: VERIFIED_CALLBACK },
-      headers: await headers(),
+      headers: await authHeaders(),
     });
   } catch (err) {
     if (err instanceof APIError && err.status === "TOO_MANY_REQUESTS") {

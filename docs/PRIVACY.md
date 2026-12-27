@@ -251,4 +251,5 @@ window is held in web-process memory and resets on restart; multiple web replica
 have independent windows. The reverse proxy must overwrite `X-Real-IP` with the
 client address (never pass a client-supplied value through). No IP is added to
 Briff's database for this window. If no IP is available, Better Auth uses a shared
-fallback bucket. Existing authentication rate limits remain enabled.
+fallback bucket. Sign-ins have their own windows (60 per IP, 10 per IP and account); their keys,
+email address included, live in the same process memory for an hour. Existing authentication rate limits remain enabled.

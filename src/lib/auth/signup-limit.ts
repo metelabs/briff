@@ -8,12 +8,17 @@ const HOUR_MS = 60 * 60 * 1000;
  * directly, so the before-hook enforces the same windows through `authAttemptAllowed`.
  */
 export const AUTH_LIMITS = {
+  "/sign-in/email": 60,
   "/sign-up/email": 5,
   "/request-password-reset": 3,
   "/send-verification-email": 3,
   "/change-email": 3,
   "/change-password": 10,
+  "/reset-password": 10,
 } as const satisfies Record<string, number>;
+
+/** Sign-ins per IP *and* account per hour. Not per account alone: that would let anyone lock it. */
+const SIGN_INS_PER_ACCOUNT = 10;
 
 export type LimitedAuthPath = keyof typeof AUTH_LIMITS;
 
@@ -38,13 +43,26 @@ export function authAttemptAllowed(
   ip: string | null | undefined,
   now = Date.now()
 ): boolean {
+  return take(`${path} ${ip?.trim() || "unknown"}`, AUTH_LIMITS[path], now);
+}
+
+/** The narrower window of one IP guessing one account's password. */
+export function accountSignInAllowed(
+  email: string,
+  ip: string | null | undefined,
+  now = Date.now()
+): boolean {
+  const account = email.trim().toLowerCase().slice(0, 254);
+  return take(`account ${account} ${ip?.trim() || "unknown"}`, SIGN_INS_PER_ACCOUNT, now);
+}
+
+function take(key: string, max: number, now: number): boolean {
   for (const [key, window] of windows) {
     if (window.expiresAt <= now) windows.delete(key);
   }
-  const key = `${path} ${ip?.trim() || "unknown"}`;
   const window = windows.get(key) ?? { attempts: 0, expiresAt: now + HOUR_MS };
   windows.set(key, window);
-  if (window.attempts >= AUTH_LIMITS[path]) return false;
+  if (window.attempts >= max) return false;
   window.attempts++;
   return true;
 }

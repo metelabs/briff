@@ -149,7 +149,9 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   Account change email (link to the new address) and change password (other sessions revoked).
   Endpoints that send email or check a password are limited per IP in `AUTH_LIMITS`
   (`signup-limit.ts`), both as Better Auth `customRules` and in the before-hook, because Server
-  Actions call `auth.api.*` directly and skip Better Auth's limiter. `orgRecipients` drops members
+  Actions call `auth.api.*` directly and skip Better Auth's limiter; sign-ins also per IP and account.
+  Always pass `authHeaders()` to `auth.api.*`, never bare `headers()`: behind Cloudflare `X-Real-IP` is a
+  shared edge address, and `src/lib/client-ip.ts` resolves the visitor. `orgRecipients` drops members
   unverified 7 days after sign-up (`receivesDelivery`).
 - Scan auth (`/api/scan`, `src/lib/scan/tokens.ts`): `Authorization: Bearer brf_<40 url-safe>`
   is a per-org `ScanToken` (created in Settings → Scan tokens, secret shown once, only its

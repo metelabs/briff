@@ -2,11 +2,12 @@
 
 import { APIError } from "better-auth/api";
 import { revalidatePath } from "next/cache";
-import { cookies, headers } from "next/headers";
+import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
 import { getAuth, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { authHeaders } from "@/lib/auth/request-headers";
 import { requireOrgContext } from "@/lib/auth/session";
 import { endSubscriptions } from "@/lib/billing/manage";
 import { getDb } from "@/lib/db/client";
@@ -159,7 +160,7 @@ export async function changePasswordAction(_prev: FormState, form: FormData): Pr
   try {
     await getAuth().api.changePassword({
       body: { ...parsed.data, revokeOtherSessions: true },
-      headers: await headers(),
+      headers: await authHeaders(),
     });
   } catch (err) {
     log.warn({ err, userId: ctx.userId }, "auth: change password failed");
@@ -182,7 +183,7 @@ export async function changeEmailAction(_prev: FormState, form: FormData): Promi
   try {
     await getAuth().api.changeEmail({
       body: { newEmail: parsed.data, callbackURL: VERIFIED_CALLBACK },
-      headers: await headers(),
+      headers: await authHeaders(),
     });
   } catch (err) {
     log.warn({ err, userId: ctx.userId }, "auth: change email failed");

@@ -72,7 +72,7 @@ own account right after the first start, before you share the URL.
   `ALLOW_SIGNUP=false` in `.env` and run `docker compose up -d`. The first account can always
   be created, even with `ALLOW_SIGNUP=false`, and so can an account opened from an invite
   link (see below).
-- Sign-ups are limited to 5 per hour per client IP, read from the `X-Real-IP` header (the
+- Sign-ups are limited to 5 per hour per client IP (sign-ins to 60, and 10 per account), read from the `X-Real-IP` header (the
   Caddy example sets it).
 
 ### Inviting teammates
@@ -140,7 +140,9 @@ briff.example.com {
 
 `sudo systemctl reload caddy`; Caddy gets the TLS certificate itself. With another proxy
 (nginx, Traefik), forward to `127.0.0.1:3000`, pass the `Host` header and set `X-Real-IP` to the
-client address. `BETTER_AUTH_URL` must equal the origin the browser uses.
+client address, overwriting any value the client sent. Behind Cloudflare nothing else is needed:
+when `X-Real-IP` is a Cloudflare address, Briff reads the visitor from `CF-Connecting-IP`.
+`BETTER_AUTH_URL` must equal the origin the browser uses.
 
 ## Updating
 
@@ -184,7 +186,7 @@ line `0 2 * * * cd /opt/briff && docker compose exec -T postgres pg_dump -U brif
 
 - `GET /api/health` (no auth): `ok`, `db`, whether every scheduled job ran on time
   (`freshness`, `stale`), the oldest due job (`queue.oldestPendingSeconds`), the last run of
-  every job type (`lastRuns`, with `error` when it failed), pending and failed job counts, and
+  every job type (`lastRuns`; error texts are on Admin → Runs), pending and failed job counts, and
   `warnings`. HTTP 503 when the database is unreachable, a scheduled job is overdue or a due job
   has waited over an hour; point an uptime monitor at it. The `web` container healthcheck calls
   `/api/health?probe=live` (database only), so an overdue job never restarts the web container;

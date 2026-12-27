@@ -29,7 +29,7 @@ export const SUBPROCESSORS: readonly Subprocessor[] = [
   },
   {
     name: "Paddle.com Market Ltd",
-    purpose: "Payments, as merchant of record (once paid plans open)",
+    purpose: "Payments, as merchant of record for the paid plans",
     data: "What you enter at checkout: name, email, billing address, payment details",
     location: "United Kingdom",
   },
