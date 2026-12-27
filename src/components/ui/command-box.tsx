@@ -11,10 +11,16 @@ export function CopyButton({
   text,
   className,
   label = "Copy",
+  name,
+  quiet = false,
 }: {
   text: string;
   className?: string;
   label?: string;
+  /** Read out instead of the text, for a long one. */
+  name?: string;
+  /** Outlined, next to a filled Copy button. */
+  quiet?: boolean;
 }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
@@ -23,7 +29,7 @@ export function CopyButton({
   return (
     <button
       type="button"
-      aria-label={copied ? "Copied" : `${label}: ${text}`}
+      aria-label={copied ? "Copied" : (name ?? `${label}: ${text}`)}
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
@@ -38,7 +44,11 @@ export function CopyButton({
       }}
       className={cn(
         "relative shrink-0 rounded-[7px] px-[11px] py-[5px] text-[12.5px] font-semibold whitespace-nowrap transition-[filter,transform] duration-150 before:absolute before:-inset-1.5 before:content-[''] active:scale-[.96]",
-        copied ? "bg-fg text-surface" : "bg-brand text-on-brand hover:brightness-[1.08]",
+        copied
+          ? "bg-fg text-surface"
+          : quiet
+            ? "border-line-strong text-fg-muted hover:text-fg border"
+            : "bg-brand text-on-brand hover:brightness-[1.08]",
         className
       )}
     >

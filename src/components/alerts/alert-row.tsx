@@ -8,6 +8,7 @@ import { Tooltip, TruncatedText } from "@/components/ui/tooltip";
 import { UpgradeList } from "@/components/ui/upgrade-list";
 import type { AlertPackageGroup } from "@/pipeline/alert-groups";
 import type { FixHint } from "@/pipeline/alert-sections";
+import { fixPrompt } from "@/pipeline/fix-prompt";
 
 const OSV = "https://osv.dev/vulnerability/";
 
@@ -60,6 +61,7 @@ export function AlertRow({
   scanCommand?: string;
 }) {
   const ids = g.advisories.slice(0, 3);
+  const prompt = fixPrompt(g);
   return (
     <div className="border-line grid items-start gap-x-4 gap-y-2.5 border-t px-[18px] py-3.5 first:border-t-0 md:grid-cols-[190px_minmax(0,1fr)_auto]">
       <div className="flex min-w-0 flex-col items-start gap-1.5">
@@ -124,6 +126,15 @@ export function AlertRow({
             </Tag>
           ))}
         </div>
+        {prompt && (
+          <CopyButton
+            text={prompt}
+            label="Copy prompt"
+            name={`Copy a prompt for a coding agent: fix ${g.packageName}`}
+            quiet
+            className="px-2.5 py-1 text-[12px]"
+          />
+        )}
         {action}
       </div>
     </div>
