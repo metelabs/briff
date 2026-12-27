@@ -53,7 +53,7 @@ export function parsePubLock(
   const toolFor = (spec: Table) => (workspaceFlutter ? "flutter" : toolOf(spec));
   const owner = `${project}:${toolFor(spec)}`;
   if (lock !== null) {
-    const packages = table(table(parse(lock)).packages);
+    const packages = table(table(parse(lock, { uniqueKeys: false })).packages);
     return Object.entries(packages).flatMap(([name, value]) => {
       const entry = table(value);
       const description = entry.description;

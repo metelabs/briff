@@ -1,10 +1,8 @@
-// Bundles the worker into a single ESM file so the runtime image needs no
+// Bundles the worker (and its parse thread) into ESM files so the runtime image needs no
 // extra node_modules beyond what ships with the Next standalone output.
 import { build } from "esbuild";
 
-await build({
-  entryPoints: ["src/worker/index.ts"],
-  outfile: "dist/worker.mjs",
+const shared = {
   bundle: true,
   platform: "node",
   target: "node22",
@@ -25,4 +23,12 @@ await build({
       "const __dirname = __briffDirname(__filename);",
     ].join("\n"),
   },
+};
+
+await build({ ...shared, entryPoints: ["src/worker/index.ts"], outfile: "dist/worker.mjs" });
+// Loaded next to worker.mjs by src/lib/github/parse-isolated.ts, one thread per parsed repo.
+await build({
+  ...shared,
+  entryPoints: ["src/lib/github/parse-thread.ts"],
+  outfile: "dist/parse-thread.mjs",
 });

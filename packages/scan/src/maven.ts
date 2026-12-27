@@ -3,6 +3,9 @@ import { XMLParser, XMLValidator } from "fast-xml-parser";
 import { parse as parseToml } from "smol-toml";
 import type { LockedDependency } from "./types";
 
+/** Longest property value the resolver builds, in characters. */
+const MAX_EXPANDED = 10_000;
+
 type Table = Record<string, unknown>;
 const table = (value: unknown): Table =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Table) : {};
@@ -134,12 +137,13 @@ export function parseMavenFiles(
     }
     const expressions = { ...properties };
     const resolve = (value: string): string => {
-      for (let i = 0; i < 20 && value.includes("${"); i++) {
-        const next = value.replace(
-          /\$\{([^}]+)\}/g,
-          (match: string, key: string) => properties[key] ?? match
-        );
-        if (next === value) break;
+      for (let i = 0; i < 20 && value.length <= MAX_EXPANDED && value.includes("${"); i++) {
+        const next = value.replace(/\$\{([^}]+)\}/g, (match: string, key: string) => {
+          const property = properties[key];
+          return property === undefined || property.length > MAX_EXPANDED ? match : property;
+        });
+        // A property naming itself several times grows exponentially; no real value is this long.
+        if (next === value || next.length > MAX_EXPANDED) break;
         value = next;
       }
       return value;

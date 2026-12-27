@@ -2,6 +2,9 @@ import { posix } from "node:path";
 import { XMLParser, XMLValidator } from "fast-xml-parser";
 import type { LockedDependency } from "./types";
 
+/** Longest property value the resolver builds, in characters. */
+const MAX_EXPANDED = 10_000;
+
 type Table = Record<string, unknown>;
 const table = (v: unknown): Table =>
   v && typeof v === "object" && !Array.isArray(v) ? (v as Table) : {};
@@ -119,6 +122,11 @@ export function parseNugetFiles(
           }
           for (const replacement of replacements) {
             const resolved = value.replaceAll(match[0], replacement);
+            // A property naming itself several times grows exponentially.
+            if (resolved.length > MAX_EXPANDED) {
+              warn(`skip ${file}: NuGet property expands too far`);
+              return [];
+            }
             changed ||= resolved !== value;
             next.add(resolved);
             if (next.size > 256) {
