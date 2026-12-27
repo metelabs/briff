@@ -269,6 +269,15 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
     expect(row.lastError).toBeNull();
   });
 
+  it("gives an alert that came back a batch of its own", () => {
+    const at = new Date("2026-12-28T09:00:00Z");
+    const first = alertBatchId([{ id: "a", reopenedAt: null }, { id: "b" }]);
+    expect(alertBatchId([{ id: "b" }, { id: "a" }])).toBe(first);
+    const back = alertBatchId([{ id: "a", reopenedAt: at }, { id: "b" }]);
+    expect(back).not.toBe(first);
+    expect(alertBatchId([{ id: "b" }, { id: "a", reopenedAt: at }])).toBe(back);
+  });
+
   it("posts alerts to a webhook as signed JSON the receiver can verify", async () => {
     await setPlan("team");
     const secret = "whsec_test_signing_key";
@@ -277,7 +286,7 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
       orgId,
       targetId,
       event: "alerts",
-      batchId: alertBatchId([alertId]),
+      batchId: alertBatchId([{ id: alertId }]),
       alertIds: [alertId],
       occurredAt: "2026-11-03T04:05:00.000Z",
     });
@@ -402,7 +411,7 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
     expect(keys.every((k) => !k.includes("alerts-"))).toBe(true);
     expect(
       await db.job.count({
-        where: { dedupeKey: `deliver:${all}:${alertBatchId([alertId])}` },
+        where: { dedupeKey: `deliver:${all}:${alertBatchId([{ id: alertId }])}` },
       })
     ).toBe(1);
   });
@@ -424,7 +433,9 @@ describe.skipIf(!url)("delivery targets against Postgres and a local endpoint", 
     const alert = await withOrg(db, orgId).alert.findFirstOrThrow({ where: { id: alertId } });
     expect(alert.deliveredAt).not.toBeNull();
     expect(
-      await db.job.count({ where: { dedupeKey: `deliver:${targetId}:${alertBatchId([alertId])}` } })
+      await db.job.count({
+        where: { dedupeKey: `deliver:${targetId}:${alertBatchId([{ id: alertId }])}` },
+      })
     ).toBe(1);
   });
 

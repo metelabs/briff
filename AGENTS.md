@@ -301,7 +301,9 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   other package (`Advisory.packages`; a multi-package record's stored ranges may be another
   package's, so those are never resolved on upload; rows stored before it are refetched by
   security-scan, 500 per run, also when OSV no longer answers with them; withdrawn ones get `[]`); versions the ranges cannot place keep it open), and an affected version coming back clears it, as does a
-  security-scan that OSV says is at risk again (no second email). security-scan also resolves
+  security-scan that OSV says is at risk again (no second email). One that an upload brings back is told like a new
+  alert (`kind` new, `deliveredAt` null, `reopenedAt` set; "back after a fix" in the email, its own target batch)
+  unless it was mailed in the last 7 days (`RENOTIFY_AFTER_MS`, `src/lib/scan/ingest.ts`). security-scan also resolves
   (`planScanResolution`, `src/security/plan.ts`): an open alert whose own package OSV was asked about
   at the repo's stored version and no longer reports; never from a requirement or a GitHub Actions
   tag, never for a repo whose answer named an advisory the run could not store or that was
@@ -435,7 +437,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   email per gap; the next complete scan clears both. Repos shows the same reason instead of "No new advisories".
 - deliver-target (docs/INTEGRATIONS.md): `deliverBulletin` and the security-scan email pass (after an email went out
   for new critical/high alerts) enqueue one job per matching enabled target with `enqueueJobOnce` (dedupe key
-  `deliver:<targetId>:<bulletinId | alerts-<hash of the alert ids>>`, never re-created in any status), so a target
+  `deliver:<targetId>:<bulletinId | alerts-<hash of the alert ids and `reopenedAt`>>`, never re-created in any status), so a target
   gets each bulletin and alert batch once. Retryable failures (timeout, network, 408/429/5xx) throw until the last of
   4 attempts, which records `lastError` and succeeds quietly (an owner's endpoint is not an ops alert); 4xx and
   SSRF refusals are final. A target that is off, gone or no longer on the plan is skipped, never deleted.

@@ -18,6 +18,10 @@ import { planAlertResolution } from "@/security/resolution";
 
 import type { ScanBody, ScanDependency, ScanRuntime } from "./schema";
 
+/** An alert that comes back is told again only this long after its last mail: two checkouts of one
+ * repo on different versions would otherwise mail on every scan. */
+const RENOTIFY_AFTER_MS = 7 * 86_400_000;
+
 export interface RepoIngestResult {
   name: string;
   created: boolean;
@@ -362,11 +366,23 @@ export async function writeRepoSnapshot(
         resolvedBy,
       },
     });
-  if (plan.reopen.length > 0)
+  if (plan.reopen.length > 0) {
     await tx.alert.updateMany({
       where: { id: { in: plan.reopen } },
       data: { resolvedAt: null, resolvedBy: null },
     });
+    // The repo had moved past it: that is news again, unless members heard about it days ago.
+    await tx.alert.updateMany({
+      where: {
+        id: { in: plan.reopen },
+        OR: [
+          { deliveredAt: null },
+          { deliveredAt: { lt: new Date(now.getTime() - RENOTIFY_AFTER_MS) } },
+        ],
+      },
+      data: { kind: "new", deliveredAt: null, reviewedAt: null, reopenedAt: now },
+    });
+  }
 
   let runtimesChanged = false;
   if (repo.runtimes) {

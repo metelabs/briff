@@ -66,11 +66,16 @@ export function renderSecurityAlertEmail(
 
   const repoText = (g: AlertGroup) =>
     g.repos
-      .map((r) => `${r.name} (${r.installedVersion}${r.direct ? "" : `, ${t.transitive}`})`)
+      .map(
+        (r) =>
+          `${r.name} (${r.installedVersion}${r.direct ? "" : `, ${t.transitive}`}${r.back ? `, ${t.alert_back}` : ""})`
+      )
       .join(", ");
   const fixText = (g: AlertGroup) => (g.malware ? t.malware_fix : (fixedFor(g) ?? t.no_fix));
   const transitiveRepos = (g: TransitivePackageGroup) =>
-    g.repos.map((r) => `${r.name} (${r.installedVersion})`).join(", ");
+    g.repos
+      .map((r) => `${r.name} (${r.installedVersion}${r.back ? `, ${t.alert_back}` : ""})`)
+      .join(", ");
   const severityHtml = (severity: string | null) => tag(severityLabel(severity), "sec");
   const link = (href: string, text: string) =>
     `<a class="b-link" href="${esc(href)}" style="color:${C.link};text-decoration:none;">${esc(text)}</a>`;

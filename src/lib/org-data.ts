@@ -312,6 +312,7 @@ export function orgExportSections(
               repoId: true,
               kind: true,
               deliveredAt: true,
+              reopenedAt: true,
               reviewedAt: true,
               createdAt: true,
               advisory: {

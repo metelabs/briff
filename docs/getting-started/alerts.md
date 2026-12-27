@@ -66,6 +66,10 @@ many were resolved this week, and the **Resolved** section lists each of them (p
 advisory, when and which scan resolved it), with a "new since last visit" label on the ones you
 have not seen yet. Older resolutions of the last 30 days are folded under **Earlier**.
 
+If a later scan finds an affected version again, for example after a rollback, the alert is open again
+and is emailed like a new one, marked "back after a fix". It stays quiet when you were already emailed
+about it in the last 7 days.
+
 **Re-check now** asks for that scan at once: for repos connected through the GitHub App, Briff
 re-scans every installation of the organisation (at most once every 10 minutes) and reloads the
 page when the scans are done. Repos scanned by the Action or the CLI cannot be reached from the
