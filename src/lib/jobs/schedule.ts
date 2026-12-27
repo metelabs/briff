@@ -13,6 +13,8 @@ export interface ScheduleEntry {
 export const SCHEDULE: ScheduleEntry[] = [
   { type: "refresh-runtime-lifecycle", cron: "30 2 * * *" },
   { type: "refresh-packages", cron: "0 3 * * *" },
+  // Before the 04:00 security scan and bulletin, so both read confirmed snapshots.
+  { type: "scan-check", cron: "20 3 * * *" },
   { type: "security-scan", cron: "0 */4 * * *" },
   { type: "base-image-scan", cron: "15 4 * * *" },
   { type: "weekly-bulletin", cron: "0 4 * * 1" },

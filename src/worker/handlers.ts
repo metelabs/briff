@@ -5,6 +5,7 @@ import { billingCheck, billingNotify } from "@/lib/billing/jobs";
 import { deliverTarget } from "@/lib/delivery-targets/deliver";
 import { memberMail } from "@/lib/email/member-mail";
 import { githubScan } from "@/lib/github/scan";
+import { scanCheck } from "@/lib/scan/coverage";
 import type { JobType } from "@/lib/jobs/types";
 import { opsCheck } from "@/lib/ops/check";
 import { triageItems } from "@/pipeline/triage";
@@ -29,4 +30,5 @@ export const handlers: Record<JobType, JobHandler> = {
   "billing-notify": billingNotify,
   "deliver-target": deliverTarget,
   "member-mail": memberMail,
+  "scan-check": scanCheck,
 };

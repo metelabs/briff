@@ -406,7 +406,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 ## Worker and jobs
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`,
-  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target`, `member-mail` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
 - Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
@@ -415,6 +415,11 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   own server refuses (`addressRefused`) is not retried. Triage's urgent mail is queued only,
   in the transaction that stores the triage rows (`storeUrgent`): a triaged item never comes back. When no member of any org could be reached,
   security-scan keeps the alerts pending and fails, so it runs again soon.
+- scan-check (`src/lib/scan/coverage.ts`, daily 03:20 UTC): queues an unforced github-scan per installation
+  (an unmoved head confirms the snapshot and moves `lastScannedAt`; a missed webhook is caught), then emails
+  each org once about included repos that are no longer scanned (`scanGap`, `scan-gap.ts`: App suspended,
+  incomplete read in `Repo.scanIssue`, or no scan for 8 days). `Repo.scanGapNotifiedAt` keeps it to one
+  email per gap; the next complete scan clears both. Repos shows the same reason instead of "No new advisories".
 - deliver-target (docs/INTEGRATIONS.md): `deliverBulletin` and the security-scan email pass (after an email went out
   for new critical/high alerts) enqueue one job per matching enabled target with `enqueueJobOnce` (dedupe key
   `deliver:<targetId>:<bulletinId | alerts-<hash of the alert ids>>`, never re-created in any status), so a target

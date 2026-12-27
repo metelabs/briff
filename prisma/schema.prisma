@@ -375,6 +375,12 @@ model Repo {
   githubInstallation   GithubInstallation? @relation(fields: [githubInstallationId], references: [id], onDelete: SetNull)
   // Default-branch head commit of the last app scan; an unchanged head is not fetched again.
   githubHeadSha        String?
+  // Why the last scan could not read the whole repo (its stored snapshot was kept); null after a
+  // complete one.
+  scanIssue            String?
+  // Set when the members were told that this repo is no longer scanned (src/lib/scan/coverage.ts);
+  // the next complete scan clears it.
+  scanGapNotifiedAt    DateTime?
 
   @@unique([orgId, source, name])
   @@map("repo")

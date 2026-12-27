@@ -212,6 +212,12 @@ describe.skipIf(!url)("GitHub App scan against Postgres", () => {
     expect(app).toEqual(cli);
     expect(app.dependencies.length).toBeGreaterThan(10);
 
+    // A gap was reported meanwhile; the confirming scan below closes it.
+    const before = new Date(Date.now() - 9 * 86_400_000);
+    await withOrg(db, appOrg).repo.updateMany({
+      data: { lastScannedAt: before, scanIssue: "x", scanGapNotifiedAt: before },
+    });
+
     // Unchanged head: nothing fetched beyond the branch.
     const again: string[] = [];
     const second = await scanInstallation({
@@ -225,6 +231,9 @@ describe.skipIf(!url)("GitHub App scan against Postgres", () => {
     });
     expect(second).toMatchObject({ counts: { unchanged: 1, ingested: 0 } });
     expect(again.some((r) => r.includes("/git/"))).toBe(false);
+    const confirmed = await withOrg(db, appOrg).repo.findFirstOrThrow({});
+    expect(confirmed).toMatchObject({ scanIssue: null, scanGapNotifiedAt: null });
+    expect(confirmed.lastScannedAt!.getTime()).toBeGreaterThan(before.getTime());
   });
 
   it("is the same record as an Action upload of the repo, and removal only takes app repos", async () => {
