@@ -6,7 +6,8 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
-import { getAuth, VERIFIED_CALLBACK } from "@/lib/auth/auth";
+import { getAuth } from "@/lib/auth/auth";
+import { VERIFIED_CALLBACK } from "@/lib/auth/verify-link";
 import { authHeaders } from "@/lib/auth/request-headers";
 import { requireOrgContext } from "@/lib/auth/session";
 import { endSubscriptions } from "@/lib/billing/manage";

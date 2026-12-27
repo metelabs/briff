@@ -23,6 +23,8 @@ export const JOB_TYPES = [
   "member-mail",
   // Daily: rescans GitHub installations, reports repos no longer scanned (src/lib/scan/coverage.ts).
   "scan-check",
+  // Daily: reminds accounts that never verified their email (src/lib/auth/verify-reminder.ts).
+  "verify-reminder",
 ] as const;
 
 /**
