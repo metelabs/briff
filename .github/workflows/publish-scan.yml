@@ -26,7 +26,7 @@ jobs:
       - run: npx vitest run packages/scan
       - run: npm run build
         working-directory: packages/scan
-      - run: npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/out"
+      - run: mkdir -p "$RUNNER_TEMP/out" && npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/out"
         working-directory: packages/scan
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
