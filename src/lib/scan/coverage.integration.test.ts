@@ -11,18 +11,24 @@ import { log } from "@/lib/log";
 // Runs only when TEST_DATABASE_URL points at a migrated, disposable database.
 const url = process.env.TEST_DATABASE_URL;
 
-const relay = vi.hoisted(() => ({ sent: [] as MailMessage[], up: true }));
+const relay = vi.hoisted(() => ({
+  sent: [] as MailMessage[],
+  up: true,
+  /** Stands in for a scan that finishes while the mail goes out. */
+  during: null as null | (() => Promise<unknown>),
+}));
 vi.mock("@/lib/email/mailer", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/email/mailer")>()),
   smtpConfig: () => ({ host: "h", port: 587, user: "u", pass: "p", from: "f@example.com" }),
   sendMail: async (message: MailMessage) => {
     if (!relay.up) return { status: "failed", error: "421" };
     relay.sent.push(message);
+    await relay.during?.();
     return { status: "sent", messageId: "m" };
   },
 }));
 
-const { notifyScanGaps } = await import("./coverage");
+const { notifyScanGaps, scanCheck } = await import("./coverage");
 
 describe.skipIf(!url)("scan gap notices against Postgres", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
@@ -93,5 +99,32 @@ describe.skipIf(!url)("scan gap notices against Postgres", () => {
       data: { scanGapNotifiedAt: null, lastScannedAt: daysAgo(10) },
     });
     expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 1, sent: 1 });
+  });
+
+  it("does not mark a repo that was scanned while the mail went out", async () => {
+    const scoped = withOrg(db, orgId);
+    const set = (data: object) => scoped.repo.updateMany({ where: { name: "acme/old" }, data });
+    await set({ scanGapNotifiedAt: null, lastScannedAt: daysAgo(11) });
+    relay.during = () => set({ scanGapNotifiedAt: null, lastScannedAt: now });
+    await notifyScanGaps(db, orgId, log, now);
+    relay.during = null;
+    const repo = await scoped.repo.findFirstOrThrow({ where: { name: "acme/old" } });
+    expect(repo.scanGapNotifiedAt).toBeNull();
+  });
+
+  it("leaves the notices to a follow-up after the rescans", async () => {
+    const pending = {
+      type: "scan-check",
+      dedupeKey: "scan-check:notify",
+      status: "pending" as const,
+    };
+    await db.job.deleteMany({ where: pending });
+    const before = relay.sent.length;
+    await scanCheck({ db, log, jobId: "j", payload: {}, heartbeat: async () => {} });
+    const job = await db.job.findFirstOrThrow({ where: pending });
+    expect(job.payload).toEqual({ notify: true });
+    expect(job.runAfter.getTime()).toBeGreaterThan(Date.now() + 3 * 3_600_000);
+    expect(relay.sent).toHaveLength(before);
+    await db.job.deleteMany({ where: pending });
   });
 });

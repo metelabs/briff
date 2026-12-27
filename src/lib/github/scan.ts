@@ -183,6 +183,8 @@ export async function scanInstallation(args: {
     await args.heartbeat();
     if (repo.archived) {
       counts.archived++;
+      // Read-only on GitHub: a complete snapshot stays what the repo runs.
+      if (known.get(repo.full_name)?.githubHeadSha) unchanged.push(repo.full_name);
       continue;
     }
     try {
