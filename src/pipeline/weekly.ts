@@ -4,13 +4,16 @@ import { createHash } from "node:crypto";
 import { loadBaseImageGroups } from "@/security/base-image-view";
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { getEnv } from "@/lib/env";
+import { getEnv, isCloud } from "@/lib/env";
+import { JobLockLostError } from "@/lib/jobs/queue";
+import { queueOpsAlert } from "@/lib/ops/alert-job";
 import { PRODUCT_LANGUAGE, strings, type Language } from "@/lib/i18n";
 import {
   billedUsage,
   getLlm,
   jsonMany,
   TokenMeter,
+  type JsonBatchResult,
   type JsonRequest,
   type JsonResponse,
 } from "@/llm/client";
@@ -40,6 +43,7 @@ import {
   summariseAlerts,
   SYNTHESIS_JSON_SCHEMA,
   synthesisInputHash,
+  outputWithoutModel,
   synthesisOutputSchema,
   weekStartOf,
   type Candidate,
@@ -57,6 +61,7 @@ import type { RepoInstall } from "./upgrades";
 import { smtpConfig } from "@/lib/email/mailer";
 import { asEcosystem, asPackageManager } from "@scan/ecosystems";
 
+import { NO_MODEL } from "./bulletin-model";
 import { deliverBulletin } from "./deliver";
 import { refreshProfile } from "./profile";
 import { pseudonymiseSynthesisInput, restoreSynthesisOutput } from "./synthesis-privacy";
@@ -669,6 +674,7 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
     emailsSent: 0,
     emailsFailed: 0,
     llmUnavailable: 0,
+    withoutModel: 0,
     economyOrgs: 0,
     budgetNotices: 0,
     errors: 0,
@@ -677,10 +683,10 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
   const llm = getLlm();
   if (!llm.ok) {
     counts.llmUnavailable = 1;
-    log.warn({ reason: llm.reason }, "bulletin: LLM unavailable, skipping");
-    return { counts };
+    log.warn({ reason: llm.reason }, "bulletin: LLM unavailable, writing without it");
   }
-  const client = llm.client;
+  const client = llm.ok ? llm.client : null;
+  const batch = llm.ok && llm.batch;
   const prompt = loadPrompt("synthesis");
   const now = new Date();
   const ctx: SynthesisContext = {
@@ -706,55 +712,41 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
     }
   }
 
-  const { entries, batch: billedAsBatch } = await jsonMany(
-    client,
-    toSynthesise.map((p) =>
-      synthesisRequest(p, p.economy ? env.BRIFF_MODEL_TRIAGE : ctx.model, prompt.text)
-    ),
-    { batch: llm.batch, onPoll: heartbeat }
-  );
+  const { entries, batch: billedAsBatch } = await synthesise();
+  let modelError: Error | null = null;
   for (const [index, entry] of entries.entries()) {
     const prepared = toSynthesise[index];
     const where = { orgId: prepared.orgId, streamId: prepared.stream.id };
     if (!entry.ok) {
-      counts.streamErrors++;
+      modelError ??= entry.error;
       log.error({ err: entry.error, ...where }, "bulletin: synthesis failed");
       // An unusable answer is still billed: it counts against the budget.
       const billed = billedUsage(entry.error);
       if (billed) {
         meter.add("synthesis", billed.model, billed.usage, {
-          batch: llm.batch ? billedAsBatch : undefined,
+          batch: batch ? billedAsBatch : undefined,
         });
         await recordUsage(prepared.orgId, {
           task: "synthesis",
           model: billed.model,
           usage: billed.usage,
-          batch: llm.batch && billedAsBatch,
+          batch: batch && billedAsBatch,
         });
       }
+      await publish({ ...prepared, economy: false }, withoutModel(prepared));
       continue;
     }
     meter.add("synthesis", entry.response.model, entry.response.usage, {
-      batch: llm.batch ? billedAsBatch : undefined,
+      batch: batch ? billedAsBatch : undefined,
     });
     await recordUsage(prepared.orgId, {
       task: "synthesis",
       model: entry.response.model,
       usage: entry.response.usage,
-      batch: llm.batch && billedAsBatch,
+      batch: batch && billedAsBatch,
       bulletin: true,
     });
-    try {
-      const stored = await storeBulletin(db, prepared, entry.response, ctx, log);
-      counts.generated++;
-      counts.dropped += stored.dropped;
-      counts.restItems += stored.restItems;
-      counts.refMismatch += stored.refMismatch;
-      await deliver(prepared.orgId, stored.bulletinId, log);
-    } catch (err) {
-      counts.streamErrors++;
-      log.error({ err, ...where }, "bulletin: store or delivery failed");
-    }
+    await publish(prepared, entry.response);
   }
   for (const r of toRedeliver) {
     try {
@@ -763,6 +755,21 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
       counts.streamErrors++;
       log.error({ err, ...r }, "bulletin: delivery failed");
     }
+  }
+
+  // The bulletins went out, so the job succeeds; only this tells the operator to look. A
+  // self-hosted instance without a key chose to run like this.
+  if (modelError && (llm.ok || isCloud())) {
+    const { message } = modelError;
+    await db.$transaction((tx) =>
+      queueOpsAlert(tx, `weekly-bulletin:llm:${ctx.week}`, {
+        jobType: "weekly-bulletin:llm",
+        headline: `Bulletin: ${counts.withoutModel} written without AI`,
+        summary:
+          "The model could not be used, so these editions list the items with their own titles. They went out and are not written again this week unless their input changes.",
+        error: message.slice(0, 500),
+      })
+    );
   }
 
   // Owners hear about 80 % / 100 % of the budget once the week's spend is on record. Every
@@ -790,6 +797,57 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
 
   log.info(counts, "bulletin: done");
   return { counts, tokens: meter.toJSON() };
+
+  /** One entry per prepared stream; an outage fails the entries, never the job. */
+  async function synthesise(): Promise<JsonBatchResult<SynthesisOutput>> {
+    let error: Error;
+    if (client) {
+      try {
+        return await jsonMany(
+          client,
+          toSynthesise.map((p) =>
+            synthesisRequest(p, p.economy ? env.BRIFF_MODEL_TRIAGE : ctx.model, prompt.text)
+          ),
+          { batch, onPoll: heartbeat }
+        );
+      } catch (err) {
+        if (err instanceof JobLockLostError) throw err;
+        error = err instanceof Error ? err : new Error(String(err));
+      }
+    } else {
+      error = new Error(llm.ok ? "LLM unavailable" : llm.reason);
+    }
+    return { entries: toSynthesise.map(() => ({ ok: false, error })), batch: false };
+  }
+
+  function withoutModel(prepared: PreparedStream): JsonResponse<SynthesisOutput> {
+    counts.withoutModel++;
+    return {
+      data: outputWithoutModel(prepared.selected),
+      model: NO_MODEL,
+      usage: { inputTokens: 0, outputTokens: 0 },
+    };
+  }
+
+  async function publish(
+    prepared: PreparedStream,
+    response: JsonResponse<SynthesisOutput>
+  ): Promise<void> {
+    try {
+      const stored = await storeBulletin(db, prepared, response, ctx, log);
+      counts.generated++;
+      counts.dropped += stored.dropped;
+      counts.restItems += stored.restItems;
+      counts.refMismatch += stored.refMismatch;
+      await deliver(prepared.orgId, stored.bulletinId, log);
+    } catch (err) {
+      counts.streamErrors++;
+      log.error(
+        { err, orgId: prepared.orgId, streamId: prepared.stream.id },
+        "bulletin: store or delivery failed"
+      );
+    }
+  }
 
   /** Usage on record never fails a bulletin: it is the estimate, not the delivery. */
   async function recordUsage(
@@ -822,6 +880,7 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
     }
     try {
       if (
+        client &&
         (await refreshProfile({
           db,
           llm: client,

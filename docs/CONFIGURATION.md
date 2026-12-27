@@ -45,12 +45,12 @@ Admin → Send test email checks the setup.
 
 ## Language model
 
-| Variable                | Default             | What it does                                                                                                                                              |
-| ----------------------- | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ANTHROPIC_API_KEY`     |                     | Triage of feed items and the weekly synthesis. Without it there is no triage and no weekly bulletin; security alerts and urgent runtime emails still run. |
-| `BRIFF_MODEL_TRIAGE`    | `claude-haiku-5-5`  | Model for triage.                                                                                                                                         |
-| `BRIFF_MODEL_SYNTHESIS` | `claude-sonnet-5-5` | Model for the weekly bulletin.                                                                                                                            |
-| `BRIFF_LLM_BATCH`       | `true`              | Send triage and synthesis through the Message Batches API (half the token price, results within minutes). `false` makes one direct call per request.      |
+| Variable                | Default             | What it does                                                                                                                                                                                                                                                              |
+| ----------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ANTHROPIC_API_KEY`     |                     | Triage of feed items and the weekly synthesis. Without it feed items are not triaged and the weekly bulletin is written without AI: security items and advisories, with their own titles and the derived fixes. Security alerts and urgent runtime emails do not need it. |
+| `BRIFF_MODEL_TRIAGE`    | `claude-haiku-5-5`  | Model for triage.                                                                                                                                                                                                                                                         |
+| `BRIFF_MODEL_SYNTHESIS` | `claude-sonnet-5-5` | Model for the weekly bulletin.                                                                                                                                                                                                                                            |
+| `BRIFF_LLM_BATCH`       | `true`              | Send triage and synthesis through the Message Batches API (half the token price, results within minutes). `false` makes one direct call per request.                                                                                                                      |
 
 What reaches the model, and what never does: [What leaves your server](PRIVACY.md#outbound-connections).
 

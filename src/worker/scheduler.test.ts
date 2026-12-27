@@ -13,6 +13,7 @@ describe("SCHEDULE", () => {
       "github-scan",
       "deliver-target",
       "billing-notify",
+      "ops-alert",
       "member-mail",
     ];
     const scheduled = JOB_TYPES.filter((t) => !onDemand.includes(t));

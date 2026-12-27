@@ -14,6 +14,7 @@ export const JOB_TYPES = [
   "billing-check",
   // Billing email to an org's owners: payload { orgId, kind, ... } (src/lib/billing/jobs.ts).
   "billing-notify",
+  "ops-alert",
   // One Slack / webhook post: payload { orgId, targetId, event, ... } (src/lib/delivery-targets).
   "deliver-target",
   // One member's mail that failed: payload { orgId, userId, kind, mail } (src/lib/email/member-mail.ts).

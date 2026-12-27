@@ -406,7 +406,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
 ## Worker and jobs
 
 - Job types: `security-scan`, `collect-sources`, `triage-items`, `weekly-bulletin`,
-  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
+  `refresh-packages`, `ops-check`, `github-scan`, `billing-check`, `billing-notify`, `ops-alert` (a queued operator alert, `src/lib/ops/alert-job.ts`), `deliver-target`, `member-mail`, `scan-check` (`src/lib/jobs/types.ts`); handlers in `src/worker/handlers.ts`.
 - Mail to members goes through `mailMembers` (`src/lib/email/member-mail.ts`): one member's failed send
   never repeats the others' and is never dropped. The caller writes the returned `retries` with
   `queueMemberMail` in the transaction that marks the content delivered; each is a `member-mail` job
@@ -583,6 +583,11 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
   `Briff · <stream> · W43: undici · nodemailer and more` (≤78 chars), email to every member with signed page links (`src/lib/feedback-token.ts`, HMAC
   keyed from `BETTER_AUTH_SECRET`, 90 days). Re-running in the same week regenerates only if
   the input changed, and then re-sends. Feedback buttons live only on the page.
+- No model, still a bulletin: when synthesis fails or no key is set, `outputWithoutModel` feeds
+  `assembleBulletin` the items' own titles and first sentences (actions are derived anyway), the row
+  gets `model = "rule"` (`NO_MODEL`) and `editionNote` says so on the page and in the email. It is
+  not written again that week unless the input changes. The operator gets one
+  `weekly-bulletin:llm` alert, except on a self-hosted instance without a key.
 - Minor updates (`minorRows`, `src/pipeline/bulletin.ts`): the items behind `minorCount` (newest
   first, at most `MINOR_LIST_LIMIT`) are stored as `BulletinItem` rows with bucket `minor` and
   section `rest` (no synthesis: the item's title, `summaryLine` of its text, its match repos in the

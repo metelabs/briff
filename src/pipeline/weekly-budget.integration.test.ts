@@ -19,6 +19,20 @@ vi.mock("@/lib/email/mailer", () => ({
   sendMail: async () => ({ status: "skipped", reason: "test" }),
 }));
 
+const llm = vi.hoisted(() => ({ state: "up" as "up" | "failing" | "no key" }));
+vi.mock("@/llm/client", async (importOriginal) => {
+  const original = await importOriginal<typeof import("@/llm/client")>();
+  const down = async () => Promise.reject(new Error("overloaded"));
+  return {
+    ...original,
+    getLlm: () => {
+      if (llm.state === "no key") return { ok: false, reason: "no key" };
+      if (llm.state === "up") return original.getLlm();
+      return { ok: true, client: { kind: "fake", json: down, jsonBatch: down }, batch: true };
+    },
+  };
+});
+
 const { weeklyBulletin } = await import("./weekly");
 
 const url = process.env.TEST_DATABASE_URL;
@@ -226,4 +240,34 @@ describe.skipIf(!url)("weekly bulletin under the monthly LLM budget", () => {
     });
     expect(org.llmBudgetNotifiedPct).toBe(100);
   });
+
+  it.each(["failing", "no key"] as const)(
+    "still writes the bulletin when the model is %s, and tells the operator",
+    async (state) => {
+      const alert = { dedupeKey: { startsWith: "ops-alert:weekly-bulletin:llm:" } };
+      await db.job.deleteMany({ where: alert });
+      await withOrg(db, underOrg).bulletin.deleteMany({});
+      llm.state = state;
+      try {
+        const { counts } = await weeklyBulletin({
+          db,
+          log,
+          jobId: `down-${suffix}`,
+          payload: {},
+          heartbeat: async () => {},
+        });
+        expect(counts).toMatchObject({ streamErrors: 0 });
+      } finally {
+        llm.state = "up";
+      }
+      const stored = await bulletinOf(underOrg);
+      expect(stored).toMatchObject({ model: "rule", condensed: false });
+      const view = await loadBulletinView(db, underOrg, stored.id);
+      expect(view?.know.map((i) => [i.headline, i.line])).toEqual([
+        [`acme-ui-under-${suffix} 3.0.0`, "Drops IE."],
+      ]);
+      expect(await db.job.count({ where: alert })).toBe(1);
+      await db.job.deleteMany({ where: alert });
+    }
+  );
 });

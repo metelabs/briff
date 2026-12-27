@@ -119,6 +119,18 @@ export function allItems(
   return [...view.act, ...view.know, ...view.rest, ...view.minor];
 }
 
+/** `Bulletin.model` of an edition no model wrote (outputWithoutModel). */
+export const NO_MODEL = "rule";
+
+const NO_MODEL_NOTE =
+  "Written without AI this week: items show their own titles, and every fix is worked out from your installed versions as usual.";
+
+/** How this edition differs from a normal one, for its page and email; null when it does not. */
+export function editionNote(view: Pick<BulletinView, "model" | "condensed">): string | null {
+  if (view.model === NO_MODEL) return NO_MODEL_NOTE;
+  return view.condensed ? CONDENSED_NOTE : null;
+}
+
 /** Shown on a condensed bulletin's page and in its email. */
 export const CONDENSED_NOTE =
   "Condensed edition: this organisation reached its monthly AI budget, so a smaller model wrote this bulletin. Same-day security alerts are not affected.";

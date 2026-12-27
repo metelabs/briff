@@ -31,7 +31,7 @@ vi.mock("@/lib/ops/alerts", () => ({
 }));
 
 const { POST } = await import("./route");
-const { billingNotify } = await import("@/lib/billing/jobs");
+const { opsAlert } = await import("@/lib/ops/alert-job");
 
 const url = process.env.TEST_DATABASE_URL;
 const SECRET = "pdl_ntfset_test_secret";
@@ -377,18 +377,18 @@ describe.skipIf(!url)("POST /api/billing/paddle", () => {
     await deliver(adjustment("adj4", { id: `adj_${suffix}_b`, action: "chargeback" }));
     const db = getDb();
     const jobs = await db.job.findMany({
-      where: { type: "billing-notify", dedupeKey: { contains: `adj_${suffix}` } },
+      where: { type: "ops-alert", dedupeKey: { contains: `adj_${suffix}` } },
       orderBy: { dedupeKey: "asc" },
     });
     const run = (payload: (typeof jobs)[number]["payload"]) =>
-      billingNotify({ db, log, jobId: "j", payload, heartbeat: async () => {} });
+      opsAlert({ db, log, jobId: "j", payload, heartbeat: async () => {} });
     for (const job of jobs) await run(job.payload);
     expect(hooks.alerts.map((a) => a.headline)).toEqual([
       "Billing: full refund on txn_1",
       "Billing: full chargeback on txn_1",
     ]);
     hooks.outcome = "failed";
-    await expect(run(jobs[0].payload)).rejects.toThrow("operator alert failed");
+    await expect(run(jobs[0].payload)).rejects.toThrow("no channel took the alert");
     hooks.outcome = "sent";
   });
 

@@ -1,3 +1,4 @@
+import { opsAlert } from "@/lib/ops/alert-job";
 import { refreshRuntimeLifecycle } from "@/lib/runtime-eol-catalog";
 
 import { baseImageScan } from "@/security/base-images";
@@ -28,6 +29,7 @@ export const handlers: Record<JobType, JobHandler> = {
   "github-scan": githubScan,
   "billing-check": billingCheck,
   "billing-notify": billingNotify,
+  "ops-alert": opsAlert,
   "deliver-target": deliverTarget,
   "member-mail": memberMail,
   "scan-check": scanCheck,

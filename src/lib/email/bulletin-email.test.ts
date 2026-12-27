@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { NO_MODEL } from "@/pipeline/bulletin-model";
 import { CONDENSED_NOTE, type BulletinView, type BulletinViewItem } from "@/pipeline/bulletin-view";
 
 import { renderSecurityAlertEmail, renderUrgentEmail } from "./alert-email";
@@ -160,6 +161,12 @@ describe("renderBulletinEmail", () => {
     expect(condensed.html).toContain(CONDENSED_NOTE);
     expect(condensed.text).toContain(CONDENSED_NOTE);
     expect(email.text).not.toContain("Condensed edition");
+  });
+
+  it("says when no model wrote the edition", () => {
+    const edition = renderBulletinEmail({ ...view, model: NO_MODEL }, links);
+    for (const part of [edition.html, edition.text]) expect(part).toContain("Written without AI");
+    expect(email.text).not.toContain("Written without AI");
   });
 
   it("has a plain-text alternative with sections, repos, actions and folded versions", () => {

@@ -35,7 +35,6 @@ feedback. The buttons are on the page only, not in the email.
   [Put repos in a stream](connect-repos.md#put-repos-in-a-stream).
 - **The email address is not verified.** Bulletins and alerts stop for an account that has not
   verified its email 7 days after sign-up. The banner at the top of the app resends the link.
-- **Self-hosted without an Anthropic key or SMTP.** The bulletin needs `ANTHROPIC_API_KEY`;
-  without SMTP it is written but not emailed (it is still on Bulletins). See
+- **Self-hosted without SMTP.** The bulletin is written but not emailed (it is still on Bulletins). See
   [What works without the optional parts](../SELF-HOSTING.md#what-works-without-the-optional-parts).
   The instance admin can write one at once: Admin → Runs → `weekly-bulletin` → **Run now**.
