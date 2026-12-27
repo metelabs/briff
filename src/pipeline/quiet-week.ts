@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { scanGap } from "@/lib/scan/scan-gap";
+import { emailsImmediately, isExploited } from "@/security/plan";
 
 import { TRIAGE_MAX_AGE_DAYS } from "./triage";
 
@@ -19,11 +20,13 @@ export interface QuietFacts {
   unseen: string[];
   /** Advisories still open on these repos, reviewed backlog left out. */
   openAdvisories: number;
+  /** Of those, critical, high or unrated. */
+  serious: number;
 }
 
 const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-export function quietSummary({ checked, unseen, openAdvisories }: QuietFacts): string {
+export function quietSummary({ checked, unseen, openAdvisories, serious }: QuietFacts): string {
   const sentences = [
     `A quiet week: no new security advisory and no release that needs you in the ${count(checked, "repo")} Briff checked.`,
   ];
@@ -36,7 +39,7 @@ export function quietSummary({ checked, unseen, openAdvisories }: QuietFacts): s
   }
   if (openAdvisories > 0)
     sentences.push(
-      `${count(openAdvisories, "older advisory is", "older advisories are")} still open; Alerts lists the fixes.`
+      `${count(openAdvisories, "older advisory is", "older advisories are")} still open${serious > 0 ? `, ${serious} of them critical or high` : ""}; Alerts lists the fixes.`
     );
   return sentences.join(" ");
 }
@@ -69,7 +72,7 @@ export async function quietWeek(
     scoped.alert.findMany({
       where: { repoId: { in: [...repoIds] }, resolvedAt: null, reviewedAt: null },
       distinct: ["advisoryId"],
-      select: { id: true },
+      select: { advisory: { select: { severity: true, exploitedAt: true } } },
     }),
     scoped.itemMatch.findMany({
       where: {
@@ -90,5 +93,10 @@ export async function quietWeek(
   const unseen = repos.filter((r) => r.source !== "manual" && scanGap(r, now) !== null);
   const checked = repos.length - unseen.length;
   if (missed || checked === 0) return null;
-  return quietSummary({ checked, unseen: unseen.map((r) => r.name), openAdvisories: open.length });
+  return quietSummary({
+    checked,
+    unseen: unseen.map((r) => r.name),
+    openAdvisories: open.length,
+    serious: open.filter(({ advisory: a }) => emailsImmediately(a.severity, isExploited(a))).length,
+  });
 }

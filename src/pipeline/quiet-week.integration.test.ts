@@ -5,6 +5,7 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import { resetEnvCache } from "@/lib/env";
 import { log } from "@/lib/log";
+import { firstBulletinKey } from "@/lib/scan/follow-up";
 
 import { QUIET_WEEK } from "./bulletin-model";
 
@@ -13,18 +14,26 @@ vi.mock("@/lib/email/mailer", () => ({
   sendMail: async () => ({ status: "sent", messageId: "m" }),
 }));
 
+const { scheduleFirstBulletin } = await import("./first-bulletin");
 const { quietSummary } = await import("./quiet-week");
 const { writeBulletins } = await import("./weekly");
 
 describe("quietSummary", () => {
   it("says what was checked, what was not and what is still open", () => {
-    expect(quietSummary({ checked: 1, unseen: [], openAdvisories: 0 })).toBe(
+    expect(quietSummary({ checked: 1, unseen: [], openAdvisories: 0, serious: 0 })).toBe(
       "A quiet week: no new security advisory and no release that needs you in the 1 repo Briff checked."
     );
-    const text = quietSummary({ checked: 5, unseen: ["a", "b", "c", "d"], openAdvisories: 2 });
+    const text = quietSummary({
+      checked: 5,
+      unseen: ["a", "b", "c", "d"],
+      openAdvisories: 2,
+      serious: 1,
+    });
     expect(text).toContain("the 5 repos Briff checked.");
     expect(text).toContain("Not covered, as there is no recent scan: a, b, c and 1 more.");
-    expect(text).toContain("2 older advisories are still open; Alerts lists the fixes.");
+    expect(text).toContain(
+      "2 older advisories are still open, 1 of them critical or high; Alerts lists the fixes."
+    );
   });
 });
 
@@ -130,7 +139,7 @@ describe.skipIf(!url)("a week with nothing to report", () => {
     await db.item.delete({ where: { id: item.id } });
   });
 
-  it("leaves the first edition to a week with news", async () => {
+  it("is written by the Monday run only", async () => {
     const res = await writeBulletins(
       { db, log, jobId: "j", payload: {}, heartbeat: async () => {} },
       orgId,
@@ -145,15 +154,24 @@ describe.skipIf(!url)("a week with nothing to report", () => {
     expect(others).toEqual([]);
     expect(edition).toMatchObject({
       model: QUIET_WEEK,
-      subject: "Briff · Weekly · W53: nothing urgent this week",
+      subject: "Briff · Weekly · W53: nothing new",
       items: [],
     });
     expect(edition.summary).toContain("the 1 repo Briff checked");
     const [mail] = await mails();
     expect(JSON.stringify(mail.payload)).toContain("A quiet week: no new security advisory");
+    expect(JSON.stringify(mail.payload)).toContain("Nothing new this week.");
+    expect(JSON.stringify(mail.payload)).not.toContain("Nothing needs your attention");
 
     // A rerun in the same week, even after the counts moved, sends nothing.
     expect(await monday()).toMatchObject({ quiet: 0, unchanged: 1, emailsQueued: 0 });
     expect(await mails()).toHaveLength(1);
+  });
+
+  it("still lets the org's first edition with news come right after a scan", async () => {
+    await scheduleFirstBulletin(db, orgId, new Date("2026-12-29T10:00:00Z"));
+    const key = { dedupeKey: firstBulletinKey(orgId) };
+    expect(await db.job.count({ where: key })).toBe(1);
+    await db.job.deleteMany({ where: key });
   });
 });

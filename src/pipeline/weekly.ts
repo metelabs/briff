@@ -576,10 +576,12 @@ export async function storeBulletin(
   const subject = bulletinSubject(
     stream.name,
     ctx.week,
-    assembled.items.flatMap((i) => {
-      const c = byId.get(i.itemId);
-      return i.section === "act" && c ? [subjectTopic(c, i.headline)] : [];
-    })
+    prepared.quiet
+      ? ["nothing new"]
+      : assembled.items.flatMap((i) => {
+          const c = byId.get(i.itemId);
+          return i.section === "act" && c ? [subjectTopic(c, i.headline)] : [];
+        })
   );
   const data = {
     periodStart: prepared.periodStart,
@@ -718,7 +720,7 @@ export async function writeBulletins(
     promptVersion: prompt.version,
   };
 
-  const firstEdition = orgId !== undefined;
+  const monday = orgId === undefined;
   const toSynthesise: PreparedStream[] = [];
   const quiet: PreparedStream[] = [];
   const toRedeliver: { orgId: string; bulletinId: string }[] = [];
@@ -954,8 +956,8 @@ export async function writeBulletins(
     // re-sends) a bulletin already stored this week; only a changed input does.
     const found = await prepareStream(db, orgId, stream, ctx);
     const prepared = found && { ...found, economy };
-    // The first edition waits for something to show.
-    if (!prepared || (prepared.quiet && firstEdition)) {
+    // first-bulletin runs on any day: only the Monday run can speak for a week.
+    if (!prepared || (prepared.quiet && !monday)) {
       counts.empty++;
       log.info({ orgId, streamId: stream.id }, "bulletin: nothing to report");
       return;

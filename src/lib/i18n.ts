@@ -43,6 +43,7 @@ const STRINGS = {
     todo_wait: "Bekle",
     todo_ignore: "İlgisiz",
     nothing_to_do: "Bu hafta yapman gereken bir şey yok.",
+    nothing_new: "Bu hafta yeni bir şey yok.",
     act_fallback_security: (pkg: string) =>
       `${pkg} paketini düzeltilmiş bir sürüme yükselt; güvenlik uyarısına bak.`,
     act_fallback: "Ayrıntıyı oku ve son tarihten önce gerekeni yap.",
@@ -150,6 +151,7 @@ const STRINGS = {
     todo_wait: "Wait",
     todo_ignore: "Skip",
     nothing_to_do: "Nothing needs your attention this week.",
+    nothing_new: "Nothing new this week.",
     act_fallback_security: (pkg: string) =>
       `Upgrade ${pkg} to a fixed version; see the security alert.`,
     act_fallback: "Read the details and act before the deadline.",

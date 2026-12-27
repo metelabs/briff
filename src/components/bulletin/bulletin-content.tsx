@@ -26,6 +26,7 @@ import {
   BULLETIN_ALERT_LIMIT,
   backlogNote,
   editionNote,
+  isQuiet,
   restCount,
   type BulletinView,
   type BulletinViewAlert,
@@ -70,6 +71,7 @@ export function BulletinContent({
   const newAdvisories = advisoryCount(view.alerts);
   const folded = restCount(view);
   const note = editionNote(view);
+  const quiet = isQuiet(view);
   const backlog = backlogNote(view);
   const groups = groupByRepo(view, t);
   const repoCards = new Set(groups.flatMap((g) => (g.repo ? [g.repo] : [])));
@@ -104,7 +106,11 @@ export function BulletinContent({
               )}
             </div>
             <Headline_ className="type-hero my-3.5">
-              <Headline count={view.act.length} security={securityAct > 0} />
+              {quiet ? (
+                t.nothing_new
+              ) : (
+                <Headline count={view.act.length} security={securityAct > 0} />
+              )}
             </Headline_>
             {view.summary && (
               <p className="text-fg-muted max-w-[56ch] text-[16px]">{view.summary}</p>
@@ -173,7 +179,9 @@ export function BulletinContent({
             <div className="min-w-0">
               <SectionHeader id="attention" title={t.act_title} count={view.act.length} />
               {view.act.length === 0 ? (
-                <Card className="rise text-fg-muted px-[18px] py-5 [--i:3]">{t.nothing_to_do}</Card>
+                <Card className="rise text-fg-muted px-[18px] py-5 [--i:3]">
+                  {quiet ? t.nothing_new : t.nothing_to_do}
+                </Card>
               ) : (
                 view.act.map((item, i) => (
                   <ActCard
