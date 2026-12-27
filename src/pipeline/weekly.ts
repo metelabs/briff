@@ -653,7 +653,15 @@ async function streamsOf(db: PrismaClient, orgId: string): Promise<StreamRef[]> 
  * stream with repos, send all synthesis requests whose input changed as one
  * Message Batch, then store one Bulletin per (stream, week) and deliver it by email.
  */
-export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promise<JobResult> {
+export function weeklyBulletin(ctx: JobContext): Promise<JobResult> {
+  return writeBulletins(ctx);
+}
+
+/** This week's editions of every org, or of one (`orgId`: its first, without the batch's wait). */
+export async function writeBulletins(
+  { db, log, heartbeat }: JobContext,
+  orgId?: string
+): Promise<JobResult> {
   const env = getEnv();
   const counts = {
     orgs: 0,
@@ -686,7 +694,7 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
     log.warn({ reason: llm.reason }, "bulletin: LLM unavailable, writing without it");
   }
   const client = llm.ok ? llm.client : null;
-  const batch = llm.ok && llm.batch;
+  const batch = llm.ok && llm.batch && !orgId;
   const prompt = loadPrompt("synthesis");
   const now = new Date();
   const ctx: SynthesisContext = {
@@ -701,7 +709,10 @@ export async function weeklyBulletin({ db, log, heartbeat }: JobContext): Promis
   const toSynthesise: PreparedStream[] = [];
   const toRedeliver: { orgId: string; bulletinId: string }[] = [];
 
-  const orgs = await db.org.findMany({ select: { id: true } });
+  const orgs = await db.org.findMany({
+    where: orgId ? { id: orgId } : undefined,
+    select: { id: true },
+  });
   for (const org of orgs) {
     counts.orgs++;
     try {

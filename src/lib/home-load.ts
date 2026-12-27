@@ -5,6 +5,7 @@ import { withOrg } from "@/lib/db/with-org";
 import { plural } from "@/lib/format";
 import { loadDrift } from "@/lib/stack-load";
 import type { StreamScope } from "@/lib/stream-scope";
+import { firstBulletinKey, scanFollowUpKey } from "@/lib/scan/follow-up";
 import { isoWeekLabel, weekStartOf } from "@/pipeline/bulletin";
 import { sectionOf } from "@/pipeline/bulletin-view";
 import {
@@ -111,6 +112,15 @@ export async function loadHome(orgId: string, scope: StreamScope, now: Date) {
     )
   ).flatMap((b) => (b ? [b] : []));
   const latestIds = latestRows.map((b) => b.id);
+  // After the first scan: its follow-up pass, then the first edition's own job.
+  const firstEditionQueued =
+    latestRows.length === 0 &&
+    (await getDb().job.count({
+      where: {
+        dedupeKey: { in: [scanFollowUpKey(orgId), firstBulletinKey(orgId)] },
+        status: { in: ["pending", "running"] },
+      },
+    })) > 0;
   const countedIds = [...new Set([...bulletins.map((b) => b.id), ...latestIds])];
   const [groups, items] =
     countedIds.length > 0
@@ -232,6 +242,7 @@ export async function loadHome(orgId: string, scope: StreamScope, now: Date) {
       eol: drift.filter((r) => r.eol).map((r) => r.repo),
     },
     nextBulletin: nextBulletinAt(now),
+    firstEditionQueued,
     lastBulletin,
     activity,
   };

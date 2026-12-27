@@ -1,0 +1,191 @@
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+
+import { PrismaPg } from "@prisma/adapter-pg";
+
+import { PrismaClient } from "@/generated/prisma/client";
+import { withOrg } from "@/lib/db/with-org";
+import { resetEnvCache } from "@/lib/env";
+import { log } from "@/lib/log";
+import { backfillMatches } from "@/lib/match/rematch";
+import { firstBulletinKey } from "@/lib/scan/follow-up";
+
+vi.mock("@/lib/email/mailer", () => ({
+  smtpConfig: () => null,
+  sendMail: async () => ({ status: "skipped", reason: "test" }),
+}));
+
+const { firstBulletin, scheduleFirstBulletin } = await import("./first-bulletin");
+
+const url = process.env.TEST_DATABASE_URL;
+const DAY = 86_400_000;
+const TUESDAY = new Date("2026-12-29T10:00:00Z");
+
+describe.skipIf(!url)("first edition after the first scan", () => {
+  const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
+  const suffix = crypto.randomUUID().slice(0, 8);
+  const saved = { ...process.env };
+  let orgId = "";
+  let otherOrg = "";
+  let streamId = "";
+  let packageId = "";
+  let sourceId = "";
+  const repoIds: string[] = [];
+
+  async function repo(name: string): Promise<string> {
+    const { id } = await withOrg(db, orgId).repo.create({
+      data: { orgId, name, source: "github", included: true },
+    });
+    await withOrg(db, orgId).dependency.create({
+      data: { orgId, repoId: id, packageId, installedVersion: "2.0.0", direct: true },
+    });
+    repoIds.push(id);
+    return id;
+  }
+
+  const jobs = () =>
+    db.job.findMany({
+      where: { dedupeKey: firstBulletinKey(orgId) },
+      orderBy: { createdAt: "asc" },
+    });
+  const run = () =>
+    firstBulletin({
+      db,
+      log,
+      payload: { orgId },
+      heartbeat: async () => {},
+    } as unknown as Parameters<typeof firstBulletin>[0]);
+
+  beforeAll(async () => {
+    Object.assign(process.env, {
+      DATABASE_URL: url,
+      BETTER_AUTH_SECRET: "x".repeat(32),
+      BETTER_AUTH_URL: "http://127.0.0.1:3000",
+      BRIFF_LLM_FAKE: "true",
+      NODE_ENV: "test",
+    });
+    resetEnvCache();
+    orgId = (await db.org.create({ data: { name: `first-${suffix}` } })).id;
+    otherOrg = (await db.org.create({ data: { name: `first-other-${suffix}` } })).id;
+    const feed = `https://github.com/first-${suffix}/ui/releases.atom`;
+    packageId = (
+      await db.package.create({
+        data: { ecosystem: "npm", name: `acme-ui-${suffix}`, releaseFeedUrl: feed },
+      })
+    ).id;
+    sourceId = (
+      await db.source.create({
+        data: { kind: "github_releases", url: feed, name: "acme ui releases" },
+      })
+    ).id;
+    for (const [version, age] of [
+      ["3.0.0", 3],
+      ["2.9.0", 10],
+    ] as const) {
+      const item = await db.item.create({
+        data: {
+          sourceId,
+          title: `acme-ui-${suffix} ${version}`,
+          url: `https://github.com/first-${suffix}/ui/releases/tag/${version}`,
+          rawText: "Drops an old API.",
+          contentHash: `first-${version}-${suffix}`,
+          publishedAt: new Date(Date.now() - age * DAY),
+        },
+      });
+      // Triaged for someone else days ago: a new org still gets it.
+      await db.itemTriage.create({
+        data: {
+          itemId: item.id,
+          bucket: "breaking_or_feature",
+          packages: [],
+          model: "m",
+          promptVersion: "p",
+          createdAt: new Date(Date.now() - 2 * DAY),
+        },
+      });
+    }
+    streamId = (
+      await withOrg(db, orgId).bulletinStream.create({
+        data: { orgId, name: "Weekly", slug: `weekly-first-${suffix}` },
+      })
+    ).id;
+  });
+
+  afterAll(async () => {
+    await db.job.deleteMany({ where: { dedupeKey: firstBulletinKey(orgId) } });
+    await db.org.deleteMany({ where: { id: { in: [orgId, otherOrg] } } });
+    await db.source.deleteMany({ where: { id: sourceId } });
+    await db.package.deleteMany({ where: { id: packageId } });
+    await db.$disconnect();
+    process.env = saved;
+    resetEnvCache();
+  });
+
+  it("matches last week's items to a repo connected today, for that org only", async () => {
+    const first = await repo("garden.example");
+    expect(await backfillMatches(db, orgId, new Map())).toMatchObject({ created: 1 });
+    const matches = () =>
+      withOrg(db, orgId).itemMatch.findMany({
+        where: { item: { sourceId } },
+        select: { repoIds: true, item: { select: { title: true } } },
+      });
+    expect(await matches()).toEqual([
+      { repoIds: [first], item: { title: `acme-ui-${suffix} 3.0.0` } },
+    ]);
+    expect(await withOrg(db, otherOrg).itemMatch.count()).toBe(0);
+
+    const second = await repo("bakery.example");
+    expect((await backfillMatches(db, orgId, new Map())).updated).toBe(1);
+    expect((await matches())[0].repoIds).toEqual([first, second]);
+    expect(await backfillMatches(db, orgId, new Map())).toEqual({ created: 0, updated: 0 });
+  });
+
+  it("queues nothing before a stream has repos, nor right before the Monday run", async () => {
+    await scheduleFirstBulletin(db, orgId, TUESDAY);
+    expect(await jobs()).toHaveLength(0);
+    for (const repoId of repoIds)
+      await withOrg(db, orgId).streamRepo.create({ data: { orgId, streamId, repoId } });
+    await scheduleFirstBulletin(db, orgId, new Date("2026-12-28T01:00:00Z"));
+    expect(await jobs()).toHaveLength(0);
+  });
+
+  it("is queued once ever and writes an edition with the week's items", async () => {
+    await scheduleFirstBulletin(db, orgId, TUESDAY);
+    await scheduleFirstBulletin(db, orgId, TUESDAY);
+    const [job, ...rest] = await jobs();
+    expect(rest).toHaveLength(0);
+    expect(job).toMatchObject({ type: "first-bulletin", payload: { orgId } });
+
+    expect((await run()).counts).toMatchObject({ orgs: 1, generated: 1 });
+    const bulletins = await withOrg(db, orgId).bulletin.findMany({
+      select: { items: { select: { itemId: true } } },
+    });
+    expect(bulletins).toHaveLength(1);
+    expect(bulletins[0].items).toHaveLength(1);
+    // A retry finds this week's edition unchanged.
+    expect((await run()).counts).toMatchObject({ generated: 0, unchanged: 1 });
+
+    await db.job.update({ where: { id: job.id }, data: { status: "succeeded" } });
+    await withOrg(db, orgId).bulletin.deleteMany({});
+    await scheduleFirstBulletin(db, orgId, TUESDAY);
+    expect(await jobs()).toHaveLength(1);
+  });
+
+  it("leaves an org alone that already had bulletins", async () => {
+    await withOrg(db, orgId).bulletin.create({
+      data: {
+        orgId,
+        streamId,
+        weekStart: new Date("2026-11-30T00:00:00Z"),
+        periodStart: new Date("2026-11-23T00:00:00Z"),
+        periodEnd: new Date("2026-11-30T00:00:00Z"),
+        language: "en",
+        model: "m",
+        promptVersion: "p",
+        subject: "s",
+        summary: "",
+        inputHash: "h",
+      },
+    });
+    expect((await run()).counts).toEqual({ skipped: 1 });
+  });
+});

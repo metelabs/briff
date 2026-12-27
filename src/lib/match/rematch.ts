@@ -9,7 +9,8 @@ import {
   runtimeItemWindow,
 } from "@/lib/runtime-security";
 
-import { SCORES } from "./matcher";
+import { matchItem, SCORES, type MatchResult, type MatchSource } from "./matcher";
+import { loadOrgStacks } from "./stack";
 
 // collect-sources matches an item to orgs only when the item is new, so a repo that
 // declares the runtime later (a later scan chunk, a repo included later) would never
@@ -126,4 +127,121 @@ export async function reconcileRuntimeMatches(
     ).count;
   }
   return result;
+}
+
+/** The weekly bulletin's window: older items would not be in an edition any more. */
+const BACKFILL_DAYS = 7;
+const BACKFILL_PAGE = 500;
+
+/** What the matcher needs of a `Source` row. */
+export function matchSourceOf(source: {
+  kind: string;
+  url: string;
+  keywords: string[];
+  runtime: string | null;
+  service: { key: string } | null;
+}): MatchSource {
+  return {
+    kind: source.kind,
+    url: source.url,
+    serviceKey: source.service?.key ?? null,
+    traits: source.keywords,
+    runtime: source.runtime,
+  };
+}
+
+/**
+ * Matches the last week's items to an org after a scan. collect-sources matches an item once, when
+ * it is new, so a repo connected on Friday would miss what happened to its packages since Monday.
+ * Adds matches and repos, never removes; a second run writes nothing. The repos of runtime matches
+ * belong to `reconcileRuntimeMatches`, whose follow-up emails read them.
+ */
+export async function backfillMatches(
+  db: PrismaClient,
+  orgId: string,
+  serviceIds: ReadonlyMap<string, string>,
+  now: Date = new Date(),
+  heartbeat: () => Promise<void> = async () => {}
+): Promise<ReconcileResult> {
+  const result: ReconcileResult = { created: 0, updated: 0 };
+  const [stack] = await loadOrgStacks(db, [orgId]);
+  if (!stack || (stack.packages.size === 0 && stack.runtimes.size === 0)) return result;
+  const since = new Date(now.getTime() - BACKFILL_DAYS * 86_400_000);
+  const scoped = withOrg(db, orgId);
+
+  for (let cursor: string | undefined; ;) {
+    await heartbeat();
+    const items = await db.item.findMany({
+      where: {
+        OR: [{ publishedAt: { gte: since } }, { publishedAt: null, createdAt: { gte: since } }],
+      },
+      select: {
+        id: true,
+        title: true,
+        rawText: true,
+        source: {
+          select: {
+            kind: true,
+            url: true,
+            keywords: true,
+            runtime: true,
+            service: { select: { key: true } },
+          },
+        },
+      },
+      orderBy: { id: "asc" },
+      take: BACKFILL_PAGE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+    });
+    if (items.length === 0) return result;
+    cursor = items[items.length - 1].id;
+
+    const existing = new Map(
+      (
+        await scoped.itemMatch.findMany({
+          where: { itemId: { in: items.map((i) => i.id) } },
+          select: { id: true, itemId: true, repoIds: true, reason: true },
+        })
+      ).map((m) => [m.itemId, m])
+    );
+    const fresh = [];
+    for (const item of items) {
+      const match = matchItem(item, matchSourceOf(item.source), stack);
+      if (!match) continue;
+      const known = existing.get(item.id);
+      if (!known) {
+        fresh.push(matchRow(orgId, item.id, match, serviceIds));
+        continue;
+      }
+      if (known.reason.startsWith("runtime:")) continue;
+      const have = stringIds(known.repoIds);
+      // No repos means the whole stack (a platform-wide item): naming some would narrow it.
+      const repoIds = have.length > 0 ? addedRepoIds(have, match.repoIds) : null;
+      if (!repoIds) continue;
+      await scoped.itemMatch.update({ where: { id: known.id }, data: { repoIds } });
+      result.updated++;
+    }
+    if (fresh.length > 0) {
+      const created = await scoped.itemMatch.createMany({ data: fresh, skipDuplicates: true });
+      result.created += created.count;
+    }
+    if (items.length < BACKFILL_PAGE) return result;
+  }
+}
+
+export function matchRow(
+  orgId: string,
+  itemId: string,
+  match: MatchResult,
+  serviceIds: ReadonlyMap<string, string>
+) {
+  return {
+    orgId,
+    itemId,
+    packageId: match.packageId,
+    serviceId: match.serviceKey ? (serviceIds.get(match.serviceKey) ?? null) : null,
+    repoIds: match.repoIds,
+    reason: match.reason,
+    score: match.score,
+  };
 }

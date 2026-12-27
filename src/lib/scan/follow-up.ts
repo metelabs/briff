@@ -34,3 +34,8 @@ export function scanFollowUp(upload: ScanUploadFacts, now: Date): ScanFollowUp {
 export function scanFollowUpKey(orgId: string): string {
   return `collect-sources:scan:${orgId}`;
 }
+
+/** The org's first edition, queued once by that pass (src/pipeline/first-bulletin.ts). */
+export function firstBulletinKey(orgId: string): string {
+  return `first-bulletin:${orgId}`;
+}

@@ -5,6 +5,8 @@ export const JOB_TYPES = [
   "collect-sources",
   "triage-items",
   "weekly-bulletin",
+  // An org's first edition, right after its first scan: payload { orgId } (src/pipeline/first-bulletin.ts).
+  "first-bulletin",
   "refresh-packages",
   // Every 30 min: alerts on scheduled job types without a recent success (src/lib/ops/check.ts).
   "ops-check",

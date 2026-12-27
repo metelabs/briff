@@ -312,9 +312,14 @@ function FirstMonday({ data, now }: { data: HomeData; now: Date }) {
           <div className="text-fg-subtle [&_svg]:size-9">
             <CalendarClock strokeWidth={1.4} />
           </div>
-          <p className="type-h3 mt-3">{shortDateTime(data.nextBulletin)}</p>
+          <p className="type-h3 mt-3">
+            {data.firstEditionQueued ? "Being prepared now" : shortDateTime(data.nextBulletin)}
+          </p>
           <p className="text-fg-muted mt-1 text-[13.5px]">
-            {countdown(now, data.nextBulletin)}, for{" "}
+            {data.firstEditionQueued
+              ? "Reload in a few minutes. If the last week had nothing for your repos, it comes on Monday"
+              : countdown(now, data.nextBulletin)}
+            , for{" "}
             {withRepos.length > 0
               ? withRepos.map((s) => s.name).join(", ")
               : "every stream with a repo"}

@@ -12,6 +12,7 @@ describe("SCHEDULE", () => {
     const onDemand: readonly string[] = [
       "github-scan",
       "deliver-target",
+      "first-bulletin",
       "billing-notify",
       "ops-alert",
       "member-mail",

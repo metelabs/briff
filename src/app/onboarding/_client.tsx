@@ -98,8 +98,8 @@ export function Onboarding({
         </FinishButton>
       </form>
       <p className="text-fg-muted mt-[18px] text-center text-[12.5px]">
-        Your first bulletin arrives Monday 04:00 UTC once a stream has repos. Connect more repos
-        later from Connect repos in the top bar.
+        Your first bulletin follows the first scan when the last week had news for your repos, then
+        one comes every Monday. Connect more repos later from Connect repos in the top bar.
       </p>
     </>
   );
