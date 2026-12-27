@@ -80,9 +80,6 @@ describe.skipIf(!url)("scan gap notices against Postgres", () => {
   });
 
   it("tells the members once about each repo that is no longer scanned", async () => {
-    relay.up = false;
-    expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 2, sent: 0 });
-    relay.up = true;
     expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 2, sent: 1 });
     const [mail] = relay.sent;
     expect(mail.text).toContain("acme/old: last scan");
@@ -126,5 +123,19 @@ describe.skipIf(!url)("scan gap notices against Postgres", () => {
     expect(job.runAfter.getTime()).toBeGreaterThan(Date.now() + 3 * 3_600_000);
     expect(relay.sent).toHaveLength(before);
     await db.job.deleteMany({ where: pending });
+  });
+
+  it("hands the notice to a retry job when nobody could be reached", async () => {
+    await withOrg(db, orgId).repo.updateMany({
+      where: { name: "acme/old" },
+      data: { scanGapNotifiedAt: null, lastScannedAt: daysAgo(12) },
+    });
+    const retries = { type: "member-mail", payload: { path: ["orgId"], equals: orgId } };
+    relay.up = false;
+    expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 1, sent: 0 });
+    relay.up = true;
+    expect(await db.job.count({ where: retries })).toBe(1);
+    expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 0 });
+    await db.job.deleteMany({ where: retries });
   });
 });

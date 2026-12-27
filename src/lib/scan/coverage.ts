@@ -98,7 +98,8 @@ export async function notifyScanGaps(
     log,
     heartbeat,
   });
-  if (mail.sent > 0)
+  // Nobody reached: the retries carry the notice, which a scan before tomorrow would otherwise end.
+  if (mail.sent > 0 || mail.retries.length > 0)
     await scoped.$transaction(async (tx) => {
       // Only while nothing changed: a scan that finished during the send closed its gap.
       for (const { id, lastScannedAt, scanIssue } of gaps)

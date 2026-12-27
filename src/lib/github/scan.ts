@@ -181,10 +181,9 @@ export async function scanInstallation(args: {
   let deferred: { repos: string[]; retryAt: Date } | null = null;
   for (const [index, repo] of repos.entries()) {
     await args.heartbeat();
-    if (repo.archived) {
+    // Read-only on GitHub: one Briff has read is compared once more like any other, a new one skipped.
+    if (repo.archived && !known.get(repo.full_name)?.githubHeadSha) {
       counts.archived++;
-      // Read-only on GitHub: a complete snapshot stays what the repo runs.
-      if (known.get(repo.full_name)?.githubHeadSha) unchanged.push(repo.full_name);
       continue;
     }
     try {
