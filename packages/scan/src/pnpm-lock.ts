@@ -1,7 +1,6 @@
-import { parse } from "yaml";
-
 import { isNonRegistryVersion, splitNameVersion } from "./package-name";
 import type { LockedDependency } from "./types";
+import { parseYamlLock } from "./yaml-lock";
 
 interface ImporterDependency {
   specifier?: string;
@@ -62,7 +61,7 @@ function importerEntries(deps: ImporterDeps | undefined): [string, string][] {
 
 /** Parses pnpm-lock.yaml, including every workspace importer. */
 export function parsePnpmLock(content: string): LockedDependency[] {
-  const lock = (parse(content) ?? {}) as PnpmLockfile;
+  const lock = (parseYamlLock(content) ?? {}) as PnpmLockfile;
   const major = Number.parseFloat(String(lock.lockfileVersion ?? "9"));
   const legacy = major < 9;
 

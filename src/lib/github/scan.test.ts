@@ -7,6 +7,7 @@ import {
   githubScanKey,
   MAX_BLOB_BYTES,
   MAX_FILES_PER_REPO,
+  MAX_REPO_BYTES,
   scannedTreeEntries,
   selectBlobs,
 } from "./scan";
@@ -279,4 +280,22 @@ it("fetches Hex locks and Mix manifests while excluding build artifacts and sour
       })),
     }).map((entry) => entry.path)
   ).toEqual(paths.slice(0, 3));
+});
+
+describe("selectBlobs total size", () => {
+  it("stays within the repo's byte budget and reports the cut", () => {
+    const tree = {
+      truncated: false,
+      tree: Array.from({ length: 6 }, (_, i) => ({
+        path: `p${i}/yarn.lock`,
+        mode: "100644",
+        type: "blob",
+        sha: "0".repeat(40),
+        size: MAX_BLOB_BYTES,
+      })),
+    };
+    const { entries, cut } = selectBlobs(tree);
+    expect(entries.length * MAX_BLOB_BYTES).toBe(MAX_REPO_BYTES);
+    expect(cut).toBe(true);
+  });
 });

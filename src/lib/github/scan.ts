@@ -8,7 +8,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import type { Logger } from "@/lib/log";
 import { acceptScan } from "@/lib/scan/accept";
-import { collectFromFiles, type ScanRepoPayload } from "@scan/collect";
+import type { ScanRepoPayload } from "@scan/collect";
 import { isScannedPath } from "@scan/files";
 import type { JobContext, JobResult } from "@/worker/types";
 
@@ -30,6 +30,7 @@ import {
 } from "./api";
 import { githubAppConfig, type GithubAppConfig } from "./config";
 import { findInstallation } from "./installations";
+import { ParseLimitError, parseRepoFiles } from "./parse-isolated";
 
 // github-scan job: list the installation's repos (or the named ones), and for each default
 // branch whose head moved, read the tree (paths only), fetch the blobs the scanner reads
@@ -66,12 +67,13 @@ export function githubScanKey(payload: GithubScanPayload): string {
   return `${githubScanKeyPrefix(payload.installationId)}${repos}${payload.force ? ":force" : ""}`;
 }
 
-/** Per repo: blobs fetched at most, and the largest blob read (tree entry size). */
+/** Per repo: blobs fetched at most, the largest blob read (tree entry size), and their total. */
 export const MAX_FILES_PER_REPO = 400;
 /** Follow-up scans for repos that failed with a non-rate-limit error. */
 export const MAX_RETRIES = 3;
 export const RETRY_DELAY_MS = 10 * 60_000;
 export const MAX_BLOB_BYTES = 10 * 1024 * 1024;
+export const MAX_REPO_BYTES = 40 * 1024 * 1024;
 const INGEST_CHUNK = 500;
 
 /** Tree entries the scanner reads: regular files (no symlinks, no submodules) on scanned paths. */
@@ -80,7 +82,8 @@ export function scannedTreeEntries(tree: GithubTree): GithubTree["tree"] {
 }
 
 /**
- * The blobs to fetch within the budget (MAX_FILES_PER_REPO, MAX_BLOB_BYTES), and whether the
+ * The blobs to fetch within the budget (MAX_FILES_PER_REPO, MAX_BLOB_BYTES,
+ * MAX_REPO_BYTES), and whether the
  * budget left any scanned file out: such a read is incomplete like a parse failure.
  */
 export function selectBlobs(tree: GithubTree): { entries: GithubTree["tree"]; cut: boolean } {
@@ -88,8 +91,15 @@ export function selectBlobs(tree: GithubTree): { entries: GithubTree["tree"]; cu
     (e) =>
       e.type === "blob" && (e.mode === "100644" || e.mode === "100755") && isScannedPath(e.path)
   );
-  const fitting = scanned.filter((e) => (e.size ?? 0) <= MAX_BLOB_BYTES);
-  const entries = fitting.slice(0, MAX_FILES_PER_REPO);
+  let total = 0;
+  const entries: GithubTree["tree"] = [];
+  for (const entry of scanned) {
+    const size = entry.size ?? 0;
+    if (entries.length === MAX_FILES_PER_REPO) break;
+    if (size > MAX_BLOB_BYTES || total + size > MAX_REPO_BYTES) continue;
+    total += size;
+    entries.push(entry);
+  }
   return { entries, cut: entries.length < scanned.length };
 }
 
@@ -218,13 +228,14 @@ export async function scanInstallation(args: {
         files[entry.path] = await getBlobText(http, token, repo.full_name, entry.sha);
         counts.filesFetched++;
       }
-      let skippedFiles = 0;
-      const collected = await collectFromFiles(repo.full_name, files, {
-        warn: (message) => {
-          skippedFiles++;
-          log.warn({ repo: repo.full_name, message }, "github-scan: file skipped");
-        },
+      const { payload: collected, warnings } = await parseRepoFiles({
+        name: repo.full_name,
+        files,
       });
+      for (const message of warnings) {
+        log.warn({ repo: repo.full_name, message }, "github-scan: file skipped");
+      }
+      const skippedFiles = warnings.length;
       const complete = skippedFiles === 0 && !tree.truncated && !cut;
       if (!complete && stored) {
         // A file failed to parse or the tree was cut: never replace a stored snapshot with a
@@ -254,6 +265,12 @@ export async function scanInstallation(args: {
           retryAt: err.retryAt,
         };
         break;
+      }
+      if (err instanceof ParseLimitError) {
+        // The same files hit the same limit: no retry, the next push tries again.
+        counts.partial++;
+        log.warn({ err, repo: repo.full_name }, "github-scan: files too expensive to parse");
+        continue;
       }
       counts.repoErrors++;
       failed.push(repo.full_name);

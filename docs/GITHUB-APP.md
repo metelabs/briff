@@ -16,7 +16,7 @@ Permissions: **Contents: read-only** and **Metadata: read-only**, nothing else. 
 2. `GET /repos/{owner}/{repo}/git/trees/{tree}?recursive=1`: the list of **paths** (no
    contents).
 3. `GET /repos/{owner}/{repo}/git/blobs/{sha}` only for paths the scanner reads, at most 400
-   files per repo, each at most 10 MB. Never a tarball, a zipball or any other file.
+   files per repo, each at most 10 MB and 40 MB together. Never a tarball, a zipball or any other file.
 
 A path is read when its file name is in the list below **and** no directory on the way starts
 with `.` or is one of `node_modules`, `dist`, `build`, `out`, `coverage`, `vendor`, `target`,
@@ -78,7 +78,7 @@ one-time OAuth check is used once and dropped. What leaves Briff afterwards is l
   run. On a rate limit the repos read so far are stored and the rest are scanned again at
   GitHub's reset time; a repo that fails otherwise is retried after 10, 20 and 30 minutes. A
   known repo whose last scanned file was deleted is stored empty; a read with a file that
-  failed to parse, a truncated tree, or files left out by the 400-file / 10 MB budget never
+  failed to parse, a truncated tree, or files left out by the 400-file / 10 MB / 40 MB budget never
   replaces what is stored.
 - **Webhook** `/api/github/webhook`: body capped at 5 MB, `X-Hub-Signature-256` checked with a
   constant-time compare before parsing, answers `202` after queueing:
