@@ -214,7 +214,7 @@ sudo systemctl restart docker
 
 - The restart stops and restarts **every container** on the host: expect a minute or two of
   downtime (web, worker, Postgres). Do it in a quiet hour, not around Monday 04:00 UTC (weekly
-  bulletin) or 04:00 daily (security-scan).
+  bulletin).
 - The setting applies to containers created afterwards. Redeploy each service (Dokploy →
   service → Deploy) so its container is recreated with it.
 - Check: `docker inspect -f '{{.HostConfig.LogConfig}}' <container>` prints

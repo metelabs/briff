@@ -6,6 +6,8 @@ import { PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { resetEnvCache } from "@/lib/env";
+import { orgSecurityScanInFlight } from "@/lib/github/recheck";
+import { scanSecurityScanKey } from "@/security/plan";
 import { SCAN_DEBOUNCE_MS, SCAN_SESSION_TIMEOUT_MS, scanFollowUpKey } from "@/lib/scan/follow-up";
 import type { ScanRepo } from "@/lib/scan/schema";
 
@@ -41,6 +43,12 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
       select: { runAfter: true, payload: true, type: true },
     });
 
+  const securityScans = () =>
+    db.job.findMany({
+      where: { dedupeKey: scanSecurityScanKey(orgId), status: "pending" },
+      select: { runAfter: true, payload: true, type: true },
+    });
+
   beforeAll(async () => {
     orgId = (await db.org.create({ data: { name: `scan-${suffix}` } })).id;
     Object.assign(process.env, {
@@ -55,7 +63,9 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
   });
 
   afterAll(async () => {
-    await db.job.deleteMany({ where: { dedupeKey: scanFollowUpKey(orgId) } });
+    await db.job.deleteMany({
+      where: { dedupeKey: { in: [scanFollowUpKey(orgId), scanSecurityScanKey(orgId)] } },
+    });
     await db.org.deleteMany({ where: { id: orgId } });
     await db.$disconnect();
     await getDb().$disconnect();
@@ -81,6 +91,28 @@ describe.skipIf(!url)("POST /api/scan schedules one urgent pass per scan", () =>
     expect(after).toHaveLength(1);
     [pass] = after;
     expect(pass.runAfter.getTime()).toBeLessThanOrEqual(Date.now());
+    await db.job.deleteMany({ where: { dedupeKey: scanFollowUpKey(orgId) } });
+  });
+
+  it("checks the org's versions against OSV as soon as the upload is complete", async () => {
+    await db.job.deleteMany({ where: { dedupeKey: scanSecurityScanKey(orgId) } });
+    await upload({ scanId: "run-osv", final: false, repos: [repo("a", "22")] });
+    const [held] = await securityScans();
+    expect(held).toMatchObject({ type: "security-scan", payload: { orgId } });
+    expect(held.runAfter.getTime()).toBeGreaterThan(Date.now());
+    // A held follow-up is no re-check in progress: "Re-check now" stays usable.
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(false);
+    await upload({ scanId: "run-osv", final: true, repos: [repo("b", "24")] });
+    const scans = await securityScans();
+    expect(scans).toHaveLength(1);
+    expect(scans[0].runAfter.getTime()).toBeLessThanOrEqual(Date.now());
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(true);
+    // So does one that failed and waits for its retry.
+    await db.job.updateMany({
+      where: { dedupeKey: scanSecurityScanKey(orgId) },
+      data: { attempts: 1, runAfter: new Date(Date.now() + 60_000) },
+    });
+    expect(await orgSecurityScanInFlight(db, orgId)).toBe(true);
     await db.job.deleteMany({ where: { dedupeKey: scanFollowUpKey(orgId) } });
   });
 

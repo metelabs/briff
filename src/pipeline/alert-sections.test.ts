@@ -10,6 +10,7 @@ import {
   RECHECK_INTERVAL_MS,
   recheckWaitMs,
   resolvedSince,
+  securityCheckState,
 } from "./alert-sections";
 
 const weekStart = new Date("2026-10-26T00:00:00Z");
@@ -20,6 +21,37 @@ describe("alertSectionOf", () => {
     expect(alertSectionOf(alert("new", "2026-10-27T08:00:00Z"), weekStart)).toBe("this-week");
     expect(alertSectionOf(alert("new", "2026-10-20T00:00:00Z"), weekStart)).toBe("earlier");
     expect(alertSectionOf(alert("backlog", "2026-10-27T08:00:00Z"), weekStart)).toBe("backlog");
+  });
+});
+
+describe("securityCheckState", () => {
+  const at = (iso: string) => new Date(iso);
+  const repo = (
+    checked: string | null,
+    changed: { included?: string; uploaded?: string } = {}
+  ) => ({
+    securityScannedAt: checked ? at(checked) : null,
+    includedChangedAt: changed.included ? at(changed.included) : null,
+    lastScannedAt: changed.uploaded ? at(changed.uploaded) : null,
+  });
+
+  it("counts repos not checked since they joined a stream or uploaded, and the oldest check", () => {
+    expect(
+      securityCheckState([
+        repo(null, { uploaded: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-26T04:00:00Z", { included: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-26T04:00:00Z", { uploaded: "2026-12-27T09:00:00Z" }),
+        repo("2026-12-27T08:00:00Z"),
+        repo("2026-12-27T04:00:00Z", {
+          included: "2026-12-01T00:00:00Z",
+          uploaded: "2026-12-27T03:30:00Z",
+        }),
+      ])
+    ).toEqual({ pending: 3, checkedAt: at("2026-12-27T04:00:00Z") });
+  });
+
+  it("has nothing to say without repos OSV can check", () => {
+    expect(securityCheckState([])).toEqual({ pending: 0, checkedAt: null });
   });
 });
 

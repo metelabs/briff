@@ -15,9 +15,9 @@ describe("SCHEDULE", () => {
     for (const entry of SCHEDULE) expect(cron.validate(entry.cron)).toBe(true);
   });
 
-  it("runs security daily and the bulletin on Monday at 04:00 UTC", () => {
+  it("runs security every 4 hours and the bulletin on Monday at 04:00 UTC", () => {
     const byType = Object.fromEntries(SCHEDULE.map((s) => [s.type, s.cron]));
-    expect(byType["security-scan"]).toBe("0 4 * * *");
+    expect(byType["security-scan"]).toBe("0 */4 * * *");
     expect(byType["weekly-bulletin"]).toBe("0 4 * * 1");
     expect(byType["collect-sources"]).toBe("0 * * * *");
   });

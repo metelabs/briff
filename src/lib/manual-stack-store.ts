@@ -3,7 +3,7 @@ import "server-only";
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg, type OrgDb } from "@/lib/db/with-org";
 import { isCloud } from "@/lib/env";
-import { enqueueJob, scheduleJob } from "@/lib/jobs/queue";
+import { enqueueJob } from "@/lib/jobs/queue";
 import { log } from "@/lib/log";
 import { lockMembers } from "@/lib/members";
 import {
@@ -14,7 +14,7 @@ import {
 } from "@/lib/org-limits";
 import { plural } from "@/lib/format";
 import { stackItemLimit } from "@/lib/plans";
-import { scanFollowUp, scanFollowUpKey } from "@/lib/scan/follow-up";
+import { scheduleScanFollowUps } from "@/lib/scan/follow-up-jobs";
 import { ensurePackages, writeRepoSnapshot } from "@/lib/scan/ingest";
 import type { StackSelection } from "@/lib/stack-catalog";
 import { setRepoInStreamTx, type StreamCadence } from "@/lib/streams";
@@ -155,11 +155,7 @@ export async function saveManualStack(
 async function followUp(db: PrismaClient, orgId: string, now: Date): Promise<void> {
   try {
     await enqueueJob(db, "refresh-packages");
-    await scheduleJob(db, "collect-sources", {
-      dedupeKey: scanFollowUpKey(orgId),
-      runAfter: scanFollowUp({ scanId: "manual-stack", final: true }, now).runAfter,
-      payload: { due: true, rematchOrgId: orgId },
-    });
+    await scheduleScanFollowUps(db, orgId, { scanId: "manual-stack", final: true }, now);
   } catch (err) {
     log.error({ err, orgId }, "manual stack: scheduling the follow-up jobs failed");
   }

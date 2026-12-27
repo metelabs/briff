@@ -38,7 +38,7 @@ Briff is a Next.js app and a worker on Postgres. Two ways to start:
   rest. Every act item names the affected repos, the version each one runs and the version
   to move to. Fix commands never cross the installed major; an end-of-life line gets a
   migration sentence instead.
-- **Same-day security alerts**: OSV advisories for installed versions (daily scan, critical
+- **Same-day security alerts**: OSV advisories for installed versions (checked every 4 hours and after each upload, critical
   and high emailed at once) and runtime security releases (Node.js, PHP, Python, ... checked
   hourly), with a follow-up when the fix is published or a newly scanned repo turns out to be
   affected.

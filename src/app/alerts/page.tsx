@@ -28,8 +28,10 @@ import {
   repoConnections,
   resolvedSections,
   resolvedSince,
+  securityCheckState,
   type AlertSection,
 } from "@/pipeline/alert-sections";
+import { ECOSYSTEMS } from "@scan/ecosystems";
 import { ago } from "@/pipeline/home";
 import { weekStartOf } from "@/pipeline/bulletin";
 import { attachInstalls } from "@/pipeline/bulletin-view";
@@ -68,7 +70,7 @@ export default async function AlertsPage({
   const t = strings(PRODUCT_LANGUAGE);
   const weekStart = weekStartOf(new Date());
 
-  const [allRows, repos, installations] = await Promise.all([
+  const [allRows, repos, checkable, installations] = await Promise.all([
     db.alert.findMany({
       where: { repo: repoScope(scope) },
       select: {
@@ -96,8 +98,20 @@ export default async function AlertsPage({
       where: repoScope(scope),
       select: { name: true, source: true, githubInstallationId: true, lastScannedAt: true },
     }),
+    // What security-scan asks OSV about (src/security/scan.ts); a repo without it has no check time.
+    db.repo.findMany({
+      where: {
+        ...repoScope(scope),
+        included: true,
+        dependencies: {
+          some: { unresolved: false, package: { ecosystem: { in: [...ECOSYSTEMS] } } },
+        },
+      },
+      select: { securityScannedAt: true, includedChangedAt: true, lastScannedAt: true },
+    }),
     activeInstallationIds(getDb(), ctx.orgId),
   ]);
+  const checks = securityCheckState(checkable);
   const repoCount = repos.length;
   const githubRepos = repos.filter((r) => r.githubInstallationId !== null).length;
   // Manual stacks have no scan to re-run: they change when the user edits them.
@@ -160,7 +174,12 @@ export default async function AlertsPage({
   return (
     <AppShell ctx={ctx} active="/alerts">
       <PageHeader
-        eyebrow={`${plural(repoCount, "repo")} · ${scopeName}`}
+        eyebrow={[
+          plural(repoCount, "repo"),
+          scopeName,
+          ...(checks.checkedAt ? [`checked against OSV ${ago(now, checks.checkedAt)}`] : []),
+          ...(checks.pending > 0 ? [`${plural(checks.pending, "repo")} waiting for a check`] : []),
+        ].join(" · ")}
         title="Alerts"
         sub="Same-day emails when a new critical or high advisory hits a package you run, plus the backlog from your first scan."
         actions={
@@ -191,9 +210,11 @@ export default async function AlertsPage({
           <Card className="rise [--i:1]">
             <EmptyState
               icon={<ShieldCheck strokeWidth={1.4} />}
-              title="No advisories"
+              title={checks.pending > 0 ? "Security check pending" : "No advisories"}
               action={<ConnectReposButton />}
             >
+              {checks.pending > 0 &&
+                "Briff is about to check your versions against OSV; this usually takes a few minutes. "}
               When a package in one of {scopeName}&apos;s repos gets a security advisory, it shows
               up here, and critical or high ones reach your inbox the same day.
             </EmptyState>

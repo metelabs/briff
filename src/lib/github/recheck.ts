@@ -2,7 +2,7 @@ import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
-import { orgSecurityScanKey } from "@/security/plan";
+import { orgSecurityScanKey, scanSecurityScanKey } from "@/security/plan";
 
 import { githubScanKeyPrefix } from "./scan-job";
 
@@ -39,14 +39,25 @@ export async function githubScanInFlight(
   return job !== null;
 }
 
-/** Whether the org's "Re-check now" security-scan is queued or running. */
+/**
+ * Whether the org's "Re-check now" security-scan is queued or running, or the one its GitHub scan
+ * queued with the versions it uploaded. A scan still held for an unfinished upload does not count.
+ */
 export async function orgSecurityScanInFlight(db: PrismaClient, orgId: string): Promise<boolean> {
   // Job is a global table; the key is the org's own.
   const job = await db.job.findFirst({
     where: {
       type: "security-scan",
-      status: { in: ["pending", "running"] },
-      dedupeKey: orgSecurityScanKey(orgId),
+      OR: [
+        { dedupeKey: orgSecurityScanKey(orgId), status: { in: ["pending", "running"] } },
+        { dedupeKey: scanSecurityScanKey(orgId), status: "running" },
+        {
+          dedupeKey: scanSecurityScanKey(orgId),
+          status: "pending",
+          // A tried job waits for its retry, an untried one with a later start for its upload.
+          OR: [{ runAfter: { lte: new Date() } }, { attempts: { gt: 0 } }],
+        },
+      ],
     },
     select: { id: true },
   });
