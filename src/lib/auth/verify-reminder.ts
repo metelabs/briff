@@ -73,12 +73,13 @@ export async function verifyReminder(
     }
     counts.failed++;
     log.warn({ userId: user.id, result }, "verify reminder: not sent");
-    // Tomorrow's run tries again, unless the address itself was refused.
-    if (!(result.status === "failed" && result.permanent))
-      await db.user.updateMany({
-        where: { ...mine, verifyRemindedAt: now },
-        data: { verifyRemindedAt: user.verifyRemindedAt },
-      });
+    // Tomorrow's run tries again; an address that was refused counts as reminded to the end.
+    const refused = result.status === "failed" && result.permanent;
+    const graceEnd = new Date(user.createdAt.getTime() + UNVERIFIED_GRACE_MS);
+    await db.user.updateMany({
+      where: { ...mine, verifyRemindedAt: now },
+      data: { verifyRemindedAt: refused ? graceEnd : user.verifyRemindedAt },
+    });
   }
   log.info(counts, "verify reminder: done");
   return { counts };

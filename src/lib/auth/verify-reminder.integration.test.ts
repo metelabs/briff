@@ -93,6 +93,21 @@ describe.skipIf(!url)("verify-reminder", () => {
     expect((await user()).emailVerified).toBe(true);
   });
 
+  it("never writes again to an address its server refused", async () => {
+    await getDb().user.update({
+      where: { id },
+      data: { emailVerified: false, verifyRemindedAt: null },
+    });
+    mailer.next = { status: "failed", error: "550 no such user", permanent: true };
+    expect(await run(3.5)).toEqual({ due: 1, sent: 0, failed: 1 });
+    mailer.next = null;
+    expect([await run(4.5), await run(6.5)]).toEqual([
+      { due: 0, sent: 0, failed: 0 },
+      { due: 0, sent: 0, failed: 0 },
+    ]);
+    await getDb().user.update({ where: { id }, data: { emailVerified: true } });
+  });
+
   it("leaves a verified account alone", async () => {
     await getDb().user.update({ where: { id }, data: { verifyRemindedAt: null } });
     expect(await run(6)).toMatchObject({ due: 0 });
