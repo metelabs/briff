@@ -15,7 +15,8 @@ The app serves its own public pages, in the Triage design system, without a sess
 | `/robots.txt`, `/sitemap.xml`                | Allow `/`, `/replay/`, `/pricing` (hosted), `/status` and the legal pages, close every app route; list the public URLs | `src/app/robots.ts`, `src/app/sitemap.ts`          |
 
 - The proxy only checks whether Better Auth's session cookie is present; it reads no database.
-  It runs for `/` alone (`matcher: "/"`), so no other request (uploads, webhooks) passes it.
+  It runs for every page, to give each its script policy (a nonce per response); uploads, webhooks
+  and files do not pass it.
 - The public routes import nothing that can read a session or tenant data:
   `src/test/public-routes.test.ts` walks their imports and fails on the database client, the auth
   layer, `next/headers` or a Server Action module.
