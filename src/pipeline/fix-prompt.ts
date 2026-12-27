@@ -1,4 +1,4 @@
-import type { AlertPackageGroup } from "./alert-groups";
+import type { AlertFixLine, AlertPackageGroup } from "./alert-groups";
 
 // The text behind "Copy prompt" on an alert: the fix as a task for a coding agent. Built only from
 // what Briff derived itself (versions, repos, commands, advisory ids). An advisory's summary is
@@ -6,17 +6,23 @@ import type { AlertPackageGroup } from "./alert-groups";
 
 const oneLine = (value: string): string => value.replace(/[\s`]+/g, " ").trim();
 
+/** As it is, since spaces inside a quoted path matter; none when it would break out of its line. */
+const commandText = (command: string): string =>
+  /[\r\n`]/.test(command) ? "(copy the command from Briff)" : `\`${command}\``;
+
 const MAX_IDS = 20;
 
 /** A package can be direct in one repo and come in through another package in the next. */
 function dependencyRules(group: AlertPackageGroup): string[] {
-  const installs = group.fixes.flatMap((f) => f.installs);
+  const isTransitive = (repo: string, fix: AlertFixLine) =>
+    fix.installs.some((i) => i.repo === repo && i.transitive);
+  // `repos`, not `installs`: a malware line has none, and its repos need a rule too.
   const names = (transitive: boolean) => [
     ...new Set(
-      installs.filter((i) => (i.transitive ?? false) === transitive).map((i) => oneLine(i.repo))
+      group.fixes.flatMap((f) => f.repos.filter((r) => isTransitive(r, f) === transitive))
     ),
   ];
-  const [direct, transitive] = [names(false), names(true)];
+  const [direct, transitive] = [names(false).map(oneLine), names(true).map(oneLine)];
   const mixed = direct.length > 0 && transitive.length > 0;
   const inRepos = (repos: string[]) => (mixed ? `In ${repos.join(", ")}: ` : "");
   const rules: string[] = [];
@@ -41,7 +47,7 @@ export function fixPrompt(group: AlertPackageGroup): string | null {
 
   lines.push("What applies to which repository:");
   for (const fix of group.fixes) {
-    const step = [fix.text && oneLine(fix.text), fix.command && `\`${oneLine(fix.command)}\``]
+    const step = [fix.text && oneLine(fix.text), fix.command && commandText(fix.command)]
       .filter(Boolean)
       .join(" ");
     const repos = fix.installs.length

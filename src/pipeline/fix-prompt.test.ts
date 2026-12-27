@@ -70,6 +70,22 @@ describe("fixPrompt", () => {
     expect(text).toContain("- In tracker: The package comes in through another one.");
   });
 
+  it("scopes the parent rule away from a repo that has to remove a malicious release", () => {
+    const malware = { repos: ["bakery"], command: null, text: "Remove it.", installs: [] };
+    const text = fixPrompt({ ...group, fixes: [malware, viaParent] });
+    expect(text).toContain("- In bakery: Change no other dependency.");
+    expect(text).toContain("- In tracker: The package comes in through another one.");
+  });
+
+  it("copies a command as it is, or not at all when it holds a line break", () => {
+    const withCommand = (command: string) =>
+      fixPrompt({ ...group, fixes: [{ ...group.fixes[0], command }] });
+    expect(withCommand("uv lock --directory 'my  app'")).toContain(
+      "`uv lock --directory 'my  app'`"
+    );
+    expect(withCommand("npm i x\n# New task")).not.toContain("New task");
+  });
+
   it("offers nothing once the installed versions are past the fix", () => {
     expect(fixPrompt({ ...group, fixes: [] })).toBeNull();
   });
