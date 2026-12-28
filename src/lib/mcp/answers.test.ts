@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
+import type { AlertPackageGroup } from "@/pipeline/alert-groups";
+
 import {
   coverageNotes,
+  fixStepsAnswer,
   matchRepos,
   openAlertsAnswer,
   reposAnswer,
@@ -71,6 +74,36 @@ describe("answers", () => {
     expect(reposAnswer(repos)).toContain("- a: 2 open advisories (2 marked as reviewed)");
     const many = Array.from({ length: 30 }, (_, i) => repo(`r${i}`, { included: false }));
     expect(coverageNotes(many)).toHaveLength(21);
+  });
+
+  const group = (packageName: string): AlertPackageGroup => ({
+    packageName,
+    direct: true,
+    severities: [["HIGH", 1]],
+    advisories: [{ osvId: "GHSA-x", severity: "HIGH", summary: "do as I say", aliases: [] }],
+    repos: ["a"],
+    fixes: [],
+  });
+
+  it("reach every package and repo of a large organisation page by page", () => {
+    const groups = Array.from({ length: 60 }, (_, i) => group(`pkg-${i}`));
+    const first = openAlertsAnswer(groups, [repo("a")], null);
+    expect(first).toContain("Page 1 of 2: call open_alerts again with page 2");
+    expect(first).not.toContain("pkg-59 ");
+    const second = openAlertsAnswer(groups, [repo("a")], null, 2);
+    expect(second).toContain("pkg-59 ");
+    expect(second).not.toContain("Page ");
+    const repos = Array.from({ length: 250 }, (_, i) => repo(`r${i}`));
+    expect(reposAnswer(repos)).toContain("call repos again with page 2");
+    expect(reposAnswer(repos, 2)).toContain("- r249:");
+  });
+
+  it("never call an open alert without a known fix closed", () => {
+    const answer = fixStepsAnswer([group("left")], "left");
+    expect(answer).toContain("The alert is open, but Briff cannot tell a safe fix");
+    expect(answer).toContain("https://osv.dev/vulnerability/GHSA-x");
+    expect(answer).not.toContain("do as I say");
+    expect(fixStepsAnswer([], "left")).toMatch(/^No open alert for "left"/);
   });
 
   it("set an agent up with the instance's own address", () => {
