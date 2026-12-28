@@ -4,6 +4,7 @@ import { ApiError } from "@paddle/paddle-node-sdk";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { SUPPORT_EMAIL } from "@/lib/legal";
 import { log } from "@/lib/log";
 import { memberRole } from "@/lib/members";
 
@@ -254,6 +255,11 @@ export async function resumeSubscription(
   }
 }
 
+/** Paddle keeps the address of the checkout, also after the payer changed theirs in Briff. */
+function payerOnly(payer: string): string {
+  return `Payment details belong to ${payer}, who pays for this plan. Ask them to change the payment method here. If that is an old address of yours, write to ${SUPPORT_EMAIL} and we move the subscription to your new one.`;
+}
+
 /**
  * A portal session for the org's Paddle customer, only for the person who pays: a Paddle
  * customer is one email and may pay for other orgs too, whose invoices and cards a co-owner of
@@ -279,7 +285,7 @@ export async function portalUrl(
     if (payer && payer.toLowerCase() !== actor.email.toLowerCase()) {
       return {
         ok: false,
-        message: `Payment details belong to ${payer}, who pays for this plan. Ask them to open this page and use Manage payment method.`,
+        message: payerOnly(payer),
       };
     }
     const ids = subs
@@ -357,6 +363,25 @@ export interface CheckoutSession {
 }
 
 /**
+ * Whoever buys pays: the org's last Paddle customer only when it has this owner's address. It may
+ * be a former payer, or an address the owner no longer has, and the portal opens for that one only.
+ */
+async function buyer(
+  api: Pick<BillingApi, "customerEmail"> | null,
+  customerId: string | null,
+  email: string
+): Promise<CheckoutSession["customer"]> {
+  if (!api || !customerId) return { email };
+  try {
+    const known = await api.customerEmail(customerId);
+    return known.toLowerCase() === email.toLowerCase() ? { id: customerId } : { email };
+  } catch (err) {
+    log.warn({ err, customerId }, "billing: customer lookup before checkout failed");
+    return { email };
+  }
+}
+
+/**
  * What Paddle.js opens a checkout with, for owners only and only for a plan the org may buy
  * (`billingOffer`): never the plan it already has, never next to a live subscription, and
  * never over a plan the instance admin set. The org's signed id goes into `custom_data`.
@@ -366,7 +391,8 @@ export async function checkoutSession(
   env: PaddleEnv,
   actor: Actor,
   to: PlanTerms,
-  secret: string
+  secret: string,
+  api: Pick<BillingApi, "customerEmail"> | null
 ): Promise<ManageResult<{ session: CheckoutSession }>> {
   if ((await memberRole(db, actor.orgId, actor.userId)) !== "owner") {
     return { ok: false, message: NOT_OWNER };
@@ -402,7 +428,7 @@ export async function checkoutSession(
     ok: true,
     session: {
       priceId: price.priceId,
-      customer: org.paddleCustomerId ? { id: org.paddleCustomerId } : { email: actor.email },
+      customer: await buyer(api, org.paddleCustomerId, actor.email),
       customData: checkoutCustomData(secret, actor.orgId),
     },
   };
@@ -468,7 +494,7 @@ export async function paymentMethodUrl(
     if (payer && payer.toLowerCase() !== actor.email.toLowerCase()) {
       return {
         ok: false,
-        message: `Payment details belong to ${payer}, who pays for this plan. Ask them to update the payment method.`,
+        message: payerOnly(payer),
       };
     }
     const direct = await api.paymentMethodUpdateUrl(current.paddleSubscriptionId);
