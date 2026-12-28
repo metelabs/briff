@@ -218,8 +218,8 @@ folder name), and removing the local one on `/repos` only lasts until the next l
 
 A lockfile or runtime file that cannot be read is reported on stderr (`skip <file>: <reason>`) and
 the upload carries how many there were (`skippedFiles`, never their names). The Repos page then says
-"1 file could not be read" for the repo, and scan-check emails its members once. When nothing else was
-found, nothing is uploaded and the exit code is 1.
+"1 file could not be read" for the repo, and scan-check emails its members once. A repo with nothing
+else to read is not uploaded; the others are, and the exit code is 1.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.

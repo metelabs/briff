@@ -60,16 +60,18 @@ export async function run(
     return 2;
   }
   const options = parsed.options;
-  let skipped = 0;
-  const warn = (message: string) => {
-    if (!message.includes("--exclude")) skipped++;
-    io.err(message);
-  };
+  let unreadable = 0;
   try {
     const payloads = await collectRepos(options.root, options.mode, {
       maxDepth: options.maxDepth,
       exclude: options.exclude,
-      warn,
+      warn: io.err,
+      onUnreadable: (repo, count) => {
+        unreadable++;
+        io.err(
+          `${repo}: ${files(count)} could not be read and nothing else was found; not uploaded`
+        );
+      },
     });
 
     if (options.dryRun) {
@@ -92,17 +94,14 @@ export async function run(
     }
 
     if (!options.json) io.out(summary(options.root, payloads));
+    // Briff keeps the older scan of a repo that was left out, so the run did not succeed.
+    const done = unreadable > 0 ? 1 : 0;
     if (payloads.length === 0) {
-      if (options.json && skipped === 0)
-        io.out(JSON.stringify({ root: options.root, uploaded: [] }, null, 2));
+      if (options.json) io.out(JSON.stringify({ root: options.root, uploaded: [] }, null, 2));
       else if (options.mode.kind === "single" && options.exclude.includes(options.mode.repoName))
         io.out("nothing to upload");
-      else if (skipped > 0) {
-        // Not "nothing found": Briff keeps an older scan while the repo moves on.
-        io.err(`briff-scan: ${files(skipped)} could not be read and nothing else was found`);
-        return 1;
-      } else io.out("no lockfile or runtime file found; nothing to upload");
-      return 0;
+      else if (unreadable === 0) io.out("no lockfile or runtime file found; nothing to upload");
+      return done;
     }
     for (const r of payloads)
       if (r.skippedFiles)
@@ -119,11 +118,11 @@ export async function run(
     });
     if (options.json) {
       io.out(JSON.stringify({ root: options.root, uploaded: results }, null, 2));
-      return 0;
+      return done;
     }
     for (const r of results) io.out(repoLine(r));
     io.out(`uploaded ${results.length} repos, ${results.filter((r) => r.created).length} new`);
-    return 0;
+    return done;
   } catch (err) {
     io.err(`briff-scan: ${err instanceof Error ? err.message : String(err)}`);
     return 1;

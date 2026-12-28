@@ -191,6 +191,23 @@ describe("briff-scan run", () => {
       expect(alone.err[0]).toMatch(/^skip package-lock\.json: /);
       expect(alone.err[1]).toContain("1 file could not be read and nothing else was found");
 
+      // The other repos still go up, and the run says it was not complete.
+      const all = path.join(dir, "all");
+      for (const [repo, file, text] of [
+        ["fine", ".nvmrc", "22"],
+        ["--exclude", "package-lock.json", "{ broken"],
+      ]) {
+        await mkdir(path.join(all, repo, ".git"), { recursive: true });
+        await writeFile(path.join(all, repo, file), text);
+      }
+      const mixed = await cli(["--token", "brf_x", "--all-repos"], {}, all);
+      expect(mixed.code).toBe(1);
+      expect(mixed.requests[0].body.repos).toMatchObject([{ name: "fine" }]);
+      expect(mixed.err.join("\n")).toContain(
+        "--exclude: 1 file could not be read and nothing else"
+      );
+      await rm(all, { recursive: true });
+
       await writeFile(path.join(dir, ".nvmrc"), "22");
       const partial = await cli(["--token", "brf_x"], {}, dir);
       expect(partial.code).toBe(0);
