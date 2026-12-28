@@ -74,12 +74,15 @@ export async function run(
       },
     });
 
+    // Briff keeps the older scan of a repo that was left out, so the run did not succeed.
+    const done = unreadable > 0 ? 1 : 0;
+
     if (options.dryRun) {
       if (options.json) {
         io.out(
           JSON.stringify({ root: options.root, source: options.source, repos: payloads }, null, 2)
         );
-        return 0;
+        return done;
       }
       io.out(summary(options.root, payloads));
       for (const r of payloads) {
@@ -90,12 +93,10 @@ export async function run(
         for (const runtime of r.runtimes) io.out(`      ${describeRuntime(runtime)}`);
       }
       io.out("dry run: nothing was sent");
-      return 0;
+      return done;
     }
 
     if (!options.json) io.out(summary(options.root, payloads));
-    // Briff keeps the older scan of a repo that was left out, so the run did not succeed.
-    const done = unreadable > 0 ? 1 : 0;
     if (payloads.length === 0) {
       if (options.json) io.out(JSON.stringify({ root: options.root, uploaded: [] }, null, 2));
       else if (options.mode.kind === "single" && options.exclude.includes(options.mode.repoName))

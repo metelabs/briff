@@ -191,6 +191,9 @@ describe("briff-scan run", () => {
       expect(alone.err[0]).toMatch(/^skip package-lock\.json: /);
       expect(alone.err[1]).toContain("1 file could not be read and nothing else was found");
 
+      expect((await cli(["--dry-run"], {}, dir)).code).toBe(1);
+      expect((await cli(["--dry-run", "--json"], {}, dir)).code).toBe(1);
+
       // The other repos still go up, and the run says it was not complete.
       const all = path.join(dir, "all");
       for (const [repo, file, text] of [
