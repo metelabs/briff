@@ -55,8 +55,8 @@ export function briffMcpServer(db: PrismaClient, orgId: string): McpServer {
       const { asked, missing } = pick(watch.repos, repo);
       if (missing) return text(missing);
       const names = asked && new Set(asked.map((r) => r.name));
-      const groups = watch.groups((row) => !names || names.has(row.repoName));
-      return text(openAlertsAnswer(groups, asked ?? null));
+      const groups = watch.groups((row) => !row.reviewed && (!names || names.has(row.repoName)));
+      return text(openAlertsAnswer(groups, watch.repos, asked ?? null));
     }
   );
 

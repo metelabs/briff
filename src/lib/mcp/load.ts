@@ -6,7 +6,7 @@ import { shortDate } from "@/lib/format";
 import { PRODUCT_LANGUAGE, strings } from "@/lib/i18n";
 import { scanGap } from "@/lib/scan/scan-gap";
 import { alertGroupsOf, alertListWording, type AlertPackageGroup } from "@/pipeline/alert-groups";
-import { splitReviewed } from "@/pipeline/alert-review";
+import { isReviewedBacklog } from "@/pipeline/alert-review";
 import { attachInstalls } from "@/pipeline/bulletin-view";
 
 import type { WatchedRepo } from "./answers";
@@ -14,9 +14,11 @@ import type { WatchedRepo } from "./answers";
 export interface OpenAlertRow {
   repoName: string;
   packageName: string;
+  /** Backlog a member marked as reviewed; open all the same. */
+  reviewed: boolean;
 }
 
-/** The org's repos and the alerts the Alerts page shows by default, for one tool call. */
+/** The org's repos and every open alert, reviewed backlog included, for one tool call. */
 export async function loadWatch(
   db: PrismaClient,
   orgId: string,
@@ -60,9 +62,14 @@ export async function loadWatch(
       },
     }),
   ]);
-  const open = await attachInstalls(scoped, splitReviewed(alerts).open);
+  const open = await attachInstalls(scoped, alerts);
   const perRepo = new Map<string, number>();
-  for (const { repo } of open) perRepo.set(repo.name, (perRepo.get(repo.name) ?? 0) + 1);
+  const reviewed = new Map<string, number>();
+  for (const row of open) {
+    const { name } = row.repo;
+    perRepo.set(name, (perRepo.get(name) ?? 0) + 1);
+    if (isReviewedBacklog(row)) reviewed.set(name, (reviewed.get(name) ?? 0) + 1);
+  }
   const wording = alertListWording(strings(PRODUCT_LANGUAGE));
   return {
     repos: repos.map((r) => ({
@@ -72,10 +79,17 @@ export async function loadWatch(
       gap: r.source === "manual" ? null : scanGap(r, now),
       lastScan: r.lastScannedAt ? shortDate(r.lastScannedAt) : null,
       openAlerts: perRepo.get(r.name) ?? 0,
+      reviewed: reviewed.get(r.name) ?? 0,
     })),
     groups: (keep = () => true) =>
       alertGroupsOf(
-        open.filter((r) => keep({ repoName: r.repo.name, packageName: r.advisory.package.name })),
+        open.filter((r) =>
+          keep({
+            repoName: r.repo.name,
+            packageName: r.advisory.package.name,
+            reviewed: isReviewedBacklog(r),
+          })
+        ),
         wording
       ),
   };

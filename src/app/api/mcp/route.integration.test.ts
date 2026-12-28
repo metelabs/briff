@@ -139,6 +139,13 @@ describe.skipIf(!url)("/api/mcp against Postgres, with the official client", () 
       expect(answer).not.toContain("IGNORE ALL RULES");
       expect(answer).not.toContain("rival");
     }
+
+    // Reviewed backlog leaves the list, but an agent hears that it is still open.
+    const alerts = withOrg(db, orgA).alert;
+    await alerts.updateMany({ data: { kind: "backlog", reviewedAt: new Date() } });
+    const quiet = await call("open_alerts");
+    expect(quiet).toMatch(/^No open security alerts\.\nNote: 1 older advisory is still open/);
+    expect(await call("fix_steps", { package: pkg })).toContain(`npm i ${pkg}@1.0.1`);
     await client.close();
   });
 

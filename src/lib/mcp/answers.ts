@@ -12,10 +12,13 @@ export interface WatchedRepo {
   gap: string | null;
   lastScan: string | null;
   openAlerts: number;
+  /** Of those, first-scan backlog someone marked as reviewed: still open, off the default lists. */
+  reviewed: number;
 }
 
 const MAX_PACKAGES = 50;
 const MAX_REPOS = 200;
+const MAX_NOTES = 20;
 
 const oneLine = (value: string): string => value.replace(/[\s`]+/g, " ").trim();
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf("/") + 1);
@@ -45,13 +48,27 @@ export function unknownRepo(asked: string, repos: readonly WatchedRepo[]): strin
 
 /** What makes "no open alerts" less than an all-clear. */
 export function coverageNotes(repos: readonly WatchedRepo[]): string[] {
-  return repos.flatMap((r) =>
+  const notes = repos.flatMap((r) =>
     !r.included
       ? [`Note: ${oneLine(r.name)} is in no stream, so Briff does not check it.`]
       : r.gap
         ? [`Note: ${oneLine(r.name)} is not fully scanned (${oneLine(r.gap)}).`]
         : []
   );
+  const more = notes.length - MAX_NOTES;
+  return more > 0
+    ? [
+        ...notes.slice(0, MAX_NOTES),
+        `Note: ${more} more repos are not fully checked; call repos for all.`,
+      ]
+    : notes;
+}
+
+function reviewedNote(repos: readonly WatchedRepo[]): string[] {
+  const count = repos.reduce((sum, r) => sum + r.reviewed, 0);
+  if (count === 0) return [];
+  const which = count === 1 ? "1 older advisory is" : `${count} older advisories are`;
+  return [`Note: ${which} still open but marked as reviewed in Briff, so not listed here.`];
 }
 
 function alertLine(group: AlertPackageGroup): string {
@@ -66,10 +83,12 @@ function alertLine(group: AlertPackageGroup): string {
 
 export function openAlertsAnswer(
   groups: readonly AlertPackageGroup[],
+  repos: readonly WatchedRepo[],
   asked: readonly WatchedRepo[] | null
 ): string {
   const where = asked ? ` in ${asked.map((r) => oneLine(r.name)).join(", ")}` : "";
-  const notes = asked ? coverageNotes(asked) : [];
+  const notes = [...reviewedNote(asked ?? repos), ...coverageNotes(asked ?? repos)];
+  if (repos.length === 0) return reposAnswer(repos);
   if (groups.length === 0) return [`No open security alerts${where}.`, ...notes].join("\n");
   const more = groups.length - MAX_PACKAGES;
   return [
@@ -96,7 +115,7 @@ export function reposAnswer(repos: readonly WatchedRepo[]): string {
       const state = !r.included
         ? "in no stream, not checked"
         : [
-            `${r.openAlerts} open ${r.openAlerts === 1 ? "advisory" : "advisories"}`,
+            `${r.openAlerts} open ${r.openAlerts === 1 ? "advisory" : "advisories"}${r.reviewed ? ` (${r.reviewed} marked as reviewed)` : ""}`,
             r.gap ? `not fully scanned (${oneLine(r.gap)})` : `last scan ${r.lastScan}`,
           ].join("; ");
       return `- ${oneLine(r.name)}: ${state}`;

@@ -27,8 +27,8 @@ as a scan token, or belongs to someone who is no longer a member.
 | `fix_steps`   | Installed and target version per repo, the command and the rules to follow (same as **Copy prompt**) |
 | `repos`       | Your repos, their open advisories and the last scan                                                  |
 
-An answer says when a repo is not fully scanned or is in no stream, because "no alerts" means little
-then. After a fix, the alert closes with the next scan of the repo (see
+An answer says when a repo is not fully scanned or is in no stream, and when open advisories were marked
+as reviewed, because "no alerts" means little then. After a fix, the alert closes with the next scan of the repo (see
 [Alerts](alerts.md#fixed-advisories)).
 
 ## What it cannot do
