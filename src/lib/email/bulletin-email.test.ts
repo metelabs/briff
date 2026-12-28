@@ -281,13 +281,13 @@ describe("alert emails", () => {
       repos: ["briff", "mint-app"],
       advisories: 252,
       severe: 12,
-      url: "https://app.briff.dev/bulletins",
+      url: "https://app.briff.dev/alerts",
     });
     expect(email.subject).toBe("Briff · first scan: 252 known advisories");
     expect(email.text).toContain(
       "The first scan of 2 repos found 252 known advisories (12 critical or high)."
     );
-    expect(email.text).toContain("Open in Briff: https://app.briff.dev/bulletins");
+    expect(email.text).toContain("Open in Briff: https://app.briff.dev/alerts");
     expect(email.text).not.toContain("osv.dev");
   });
 
@@ -305,7 +305,7 @@ describe("alert emails", () => {
           repos: [{ name: "garden", installedVersion: "15.4.7", direct: true }],
         },
       ],
-      { repos: ["briff"], advisories: 1, severe: 0, url: "https://app.briff.dev/bulletins" }
+      { repos: ["briff"], advisories: 1, severe: 0, url: "https://app.briff.dev/alerts" }
     );
     expect(email.subject).toBe("Briff · security: next");
     const text = email.text;

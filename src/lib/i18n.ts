@@ -90,7 +90,7 @@ const STRINGS = {
     first_scan_intro: (repos: number, n: number, severe: number) =>
       `İlk tarama ${repos} repoda bilinen ${n} uyarı buldu (${severe} kritik ya da yüksek).`,
     first_scan_body:
-      "Bunlar yeni değil, tek tek gönderilmiyor. Bir sonraki haftalık bültenin sayfasında ayrı bir grupta listelenecekler. Bundan sonra yalnız yeni kritik ve yüksek uyarılar e-postayla gelir.",
+      "Bunlar yeni değil, tek tek gönderilmiyor. Alerts sayfası onları düzeltmeleriyle ayrı bir grupta listeler. Bundan sonra yalnız yeni kritik ve yüksek uyarılar e-postayla gelir.",
     alerts_not_listed: (n: number) => `Daha düşük öncelikli ${n} uyarı daha listelenmedi.`,
     advisories: (n: number) => `${n} uyarı`,
     related: "İlgili",
@@ -200,7 +200,7 @@ const STRINGS = {
     first_scan_intro: (repos: number, n: number, severe: number) =>
       `The first scan of ${repos === 1 ? "1 repo" : `${repos} repos`} found ${n === 1 ? "1 known advisory" : `${n} known advisories`} (${severe} critical or high).`,
     first_scan_body:
-      "They are not news, so they are not sent one by one. The next weekly bulletin lists them on its page in a separate group. From now on only new critical and high advisories are emailed the same day.",
+      "They are not news, so they are not sent one by one. Alerts lists them with their fixes, under First-scan backlog. From now on only new critical and high advisories are emailed the same day.",
     /** Bulletin page: nothing follows, so a full sentence. */
     alerts_not_listed: (n: number) =>
       n === 1

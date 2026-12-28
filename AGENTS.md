@@ -557,7 +557,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     `src/security/known-exploited.ts`) is emailed whatever its severity, listed first and labelled. The scheduled run
     refreshes the catalogue in its handler (a failure keeps the stored one); every run marks the advisories from it. Backlog alerts are never
     emailed one by one: one first-scan summary (count, critical/high count, repos, link to
-    `/bulletins`) in the same run's email, then they are marked delivered (`splitPending`,
+    `/alerts`) in the same run's email, then they are marked delivered (`splitPending`,
     `backlogSummary`).
   - In the email, advisories with a direct repo are one block each with their fix; transitive-only
     ones are grouped per package under "Transitive dependencies", labelled, without a fix; an exploited one gets a block at the top that says to update what pulls it in.

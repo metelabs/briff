@@ -123,7 +123,7 @@ describe.skipIf(!url)("security-scan alert kinds and the email threshold", () =>
     expect(alerts.every((a) => a.deliveredAt !== null)).toBe(true);
     expect(mine()).toHaveLength(1);
     expect(mine()[0].subject).toBe("Briff · first scan: 2 known advisories");
-    expect(mine()[0].text).toContain("https://app.example.com/bulletins");
+    expect(mine()[0].text).toContain("https://app.example.com/alerts");
     const repo = await withOrg(db, orgId).repo.findFirst({ where: { id: repoId } });
     expect(repo?.securityScannedAt).not.toBeNull();
   });

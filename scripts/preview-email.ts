@@ -176,7 +176,7 @@ async function main(): Promise<void> {
         [],
         {
           ...firstScan,
-          url: `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/bulletins`,
+          url: `${env.BETTER_AUTH_URL.replace(/\/$/, "")}/alerts`,
         },
         env.BETTER_AUTH_URL
       )
