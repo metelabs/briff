@@ -37,6 +37,8 @@ function repoLine(r: RepoResult): string {
   return `  ${r.name.padEnd(40)} ${String(r.dependencies).padStart(6)} deps ${String(r.direct).padStart(4)} direct${runtimes}${flag}`;
 }
 
+const files = (n: number) => (n === 1 ? "1 file" : `${n} files`);
+
 /** The whole CLI; returns the exit code (0 ok, 1 failure, 2 usage). */
 export async function run(
   argv: string[],
@@ -58,19 +60,29 @@ export async function run(
     return 2;
   }
   const options = parsed.options;
+  let unreadable = 0;
   try {
     const payloads = await collectRepos(options.root, options.mode, {
       maxDepth: options.maxDepth,
       exclude: options.exclude,
       warn: io.err,
+      onUnreadable: (repo, count) => {
+        unreadable++;
+        io.err(
+          `${repo}: ${files(count)} could not be read and nothing else was found; not uploaded`
+        );
+      },
     });
+
+    // Briff keeps the older scan of a repo that was left out, so the run did not succeed.
+    const done = unreadable > 0 ? 1 : 0;
 
     if (options.dryRun) {
       if (options.json) {
         io.out(
           JSON.stringify({ root: options.root, source: options.source, repos: payloads }, null, 2)
         );
-        return 0;
+        return done;
       }
       io.out(summary(options.root, payloads));
       for (const r of payloads) {
@@ -81,7 +93,7 @@ export async function run(
         for (const runtime of r.runtimes) io.out(`      ${describeRuntime(runtime)}`);
       }
       io.out("dry run: nothing was sent");
-      return 0;
+      return done;
     }
 
     if (!options.json) io.out(summary(options.root, payloads));
@@ -89,9 +101,14 @@ export async function run(
       if (options.json) io.out(JSON.stringify({ root: options.root, uploaded: [] }, null, 2));
       else if (options.mode.kind === "single" && options.exclude.includes(options.mode.repoName))
         io.out("nothing to upload");
-      else io.out("no lockfile or runtime file found; nothing to upload");
-      return 0;
+      else if (unreadable === 0) io.out("no lockfile or runtime file found; nothing to upload");
+      return done;
     }
+    for (const r of payloads)
+      if (r.skippedFiles)
+        io.err(
+          `${r.name}: ${files(r.skippedFiles)} could not be read, so Briff may miss advisories; Repos shows it too`
+        );
     const results = await uploadRepos(payloads, {
       apiUrl: options.apiUrl,
       // parseCliArgs refuses a run without a token unless it is a dry run.
@@ -102,11 +119,11 @@ export async function run(
     });
     if (options.json) {
       io.out(JSON.stringify({ root: options.root, uploaded: results }, null, 2));
-      return 0;
+      return done;
     }
     for (const r of results) io.out(repoLine(r));
     io.out(`uploaded ${results.length} repos, ${results.filter((r) => r.created).length} new`);
-    return 0;
+    return done;
   } catch (err) {
     io.err(`briff-scan: ${err instanceof Error ? err.message : String(err)}`);
     return 1;

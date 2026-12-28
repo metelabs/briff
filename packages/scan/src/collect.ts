@@ -23,6 +23,8 @@ export interface ScanRepoPayload {
   ecosystem: "npm";
   dependencies: LockedDependency[];
   runtimes: DetectedRuntime[];
+  /** Files that could not be read; absent when all were. Their names stay on this machine. */
+  skippedFiles?: number;
 }
 
 export type CollectMode =
@@ -39,10 +41,15 @@ interface FileGroup {
 async function readGroup(
   group: FileGroup,
   root: string,
-  warn: (message: string) => void,
+  onSkip: (message: string) => void,
   read?: ReadText,
   manifestPaths: readonly string[] = [...group.runtimeFiles, ...group.lockfiles].map((f) => f.path)
 ): Promise<ScanRepoPayload | null> {
+  let skippedFiles = 0;
+  const warn = (message: string) => {
+    skippedFiles++;
+    onSkip(message);
+  };
   const lists: LockedDependency[][] = [];
   const groupedRead = new Set<string>();
   for (const lockfile of group.lockfiles) {
@@ -85,7 +92,14 @@ async function readGroup(
   const dependencies = mergeDependencies(lists);
   const runtimes = mergeRuntimes(runtimeLists);
   if (dependencies.length === 0 && runtimes.length === 0) return null;
-  return { name: group.name, path: group.name, ecosystem: "npm", dependencies, runtimes };
+  return {
+    name: group.name,
+    path: group.name,
+    ecosystem: "npm",
+    dependencies,
+    runtimes,
+    ...(skippedFiles > 0 && { skippedFiles }),
+  };
 }
 
 /**
@@ -96,7 +110,13 @@ async function readGroup(
 export async function collectRepos(
   root: string,
   mode: CollectMode,
-  options: { maxDepth?: number; exclude?: readonly string[]; warn: (message: string) => void }
+  options: {
+    maxDepth?: number;
+    exclude?: readonly string[];
+    warn: (message: string) => void;
+    /** A repo left out because none of its files could be read. */
+    onUnreadable?: (repo: string, files: number) => void;
+  }
 ): Promise<ScanRepoPayload[]> {
   const exclude = new Set(options.exclude ?? []);
   const skip = (name: string) => options.warn(`skip ${name}: excluded with --exclude`);
@@ -135,8 +155,14 @@ export async function collectRepos(
     [...r.runtimeFiles, ...r.lockfiles].map((f) => f.path)
   );
   for (const group of groups) {
-    const payload = await readGroup(group, root, options.warn, undefined, manifestPaths);
+    let skipped = 0;
+    const onSkip = (message: string) => {
+      skipped++;
+      options.warn(message);
+    };
+    const payload = await readGroup(group, root, onSkip, undefined, manifestPaths);
     if (payload) payloads.push(payload);
+    else if (skipped > 0) options.onUnreadable?.(group.name, skipped);
   }
   return payloads;
 }

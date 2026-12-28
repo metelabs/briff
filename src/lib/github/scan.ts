@@ -4,6 +4,7 @@ import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
 import type { Logger } from "@/lib/log";
 import { acceptScan } from "@/lib/scan/accept";
+import { unreadableFiles } from "@/lib/scan/scan-gap";
 import type { ScanRepoPayload } from "@scan/collect";
 import { isScannedPath } from "@scan/files";
 import type { JobContext, JobResult } from "@/worker/types";
@@ -223,7 +224,7 @@ export async function scanInstallation(args: {
       const issue = complete
         ? null
         : skippedFiles > 0
-          ? `${skippedFiles === 1 ? "1 file" : `${skippedFiles} files`} could not be read`
+          ? unreadableFiles(skippedFiles)
           : "too many or too large lockfiles to read them all";
       if (!complete && stored) {
         // A file failed to parse or the tree was cut: never replace a stored snapshot with a

@@ -10,6 +10,12 @@ export interface CoverageRepo {
   githubInstallation: { suspendedAt: Date | null } | null;
 }
 
+/** `Repo.scanIssue` of a scan that could not read some files; null when it read them all. */
+export function unreadableFiles(count: number | undefined): string | null {
+  if (!count) return null;
+  return `${count === 1 ? "1 file" : `${count} files`} could not be read`;
+}
+
 /** Why Briff no longer sees what this repo runs now, or null when it does. */
 export function scanGap(repo: CoverageRepo, now: Date): string | null {
   if (repo.githubInstallation?.suspendedAt) return "the GitHub App is suspended";

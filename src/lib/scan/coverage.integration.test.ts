@@ -29,6 +29,7 @@ vi.mock("@/lib/email/mailer", async (importOriginal) => ({
 }));
 
 const { notifyScanGaps, scanCheck } = await import("./coverage");
+const { ingestScan } = await import("./ingest");
 
 describe.skipIf(!url)("scan gap notices against Postgres", () => {
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: url ?? "" }) });
@@ -79,7 +80,7 @@ describe.skipIf(!url)("scan gap notices against Postgres", () => {
     resetEnvCache();
   });
 
-  it("tells the members once about each repo that is no longer scanned", async () => {
+  it("tells the members once about each repo that is not fully scanned", async () => {
     expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 2, sent: 1 });
     const [mail] = relay.sent;
     expect(mail.text).toContain("acme/old: last scan");
@@ -88,6 +89,35 @@ describe.skipIf(!url)("scan gap notices against Postgres", () => {
       expect(mail.text).not.toContain(other);
     expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 0, sent: 0 });
     expect(relay.sent).toHaveLength(1);
+  });
+
+  it("tells once about a scanner that keeps uploading without a file it cannot read", async () => {
+    const upload = (skippedFiles?: number) =>
+      ingestScan(
+        db,
+        orgId,
+        {
+          source: "local",
+          repos: [
+            { name: "acme/cli", ecosystem: "npm", dependencies: [], runtimes: [], skippedFiles },
+          ],
+        },
+        now
+      );
+    const stored = () => withOrg(db, orgId).repo.findFirstOrThrow({ where: { name: "acme/cli" } });
+    await upload(2);
+    expect((await stored()).scanIssue).toBe("2 files could not be read");
+    await withOrg(db, orgId).repo.updateMany({
+      where: { name: "acme/cli" },
+      data: { included: true },
+    });
+    const before = relay.sent.length;
+    expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 1, sent: 1 });
+    await upload(2);
+    expect(await notifyScanGaps(db, orgId, log, now)).toMatchObject({ gaps: 0 });
+    expect(relay.sent).toHaveLength(before + 1);
+    await upload();
+    expect(await stored()).toMatchObject({ scanIssue: null, scanGapNotifiedAt: null });
   });
 
   it("reports a repo again after it was scanned in between", async () => {

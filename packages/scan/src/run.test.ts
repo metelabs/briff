@@ -181,6 +181,47 @@ describe("briff-scan run", () => {
     expect(named.out[0]).toMatch(/1 repos/);
   });
 
+  it("says which files it could not read and tells Briff how many", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-scan-broken-"));
+    try {
+      await writeFile(path.join(dir, "package-lock.json"), "{ broken");
+      const alone = await cli(["--token", "brf_x"], {}, dir);
+      expect(alone.code).toBe(1);
+      expect(alone.requests).toEqual([]);
+      expect(alone.err[0]).toMatch(/^skip package-lock\.json: /);
+      expect(alone.err[1]).toContain("1 file could not be read and nothing else was found");
+
+      expect((await cli(["--dry-run"], {}, dir)).code).toBe(1);
+      expect((await cli(["--dry-run", "--json"], {}, dir)).code).toBe(1);
+
+      // The other repos still go up, and the run says it was not complete.
+      const all = path.join(dir, "all");
+      for (const [repo, file, text] of [
+        ["fine", ".nvmrc", "22"],
+        ["--exclude", "package-lock.json", "{ broken"],
+      ]) {
+        await mkdir(path.join(all, repo, ".git"), { recursive: true });
+        await writeFile(path.join(all, repo, file), text);
+      }
+      const mixed = await cli(["--token", "brf_x", "--all-repos"], {}, all);
+      expect(mixed.code).toBe(1);
+      expect(mixed.requests[0].body.repos).toMatchObject([{ name: "fine" }]);
+      expect(mixed.err.join("\n")).toContain(
+        "--exclude: 1 file could not be read and nothing else"
+      );
+      await rm(all, { recursive: true });
+
+      await writeFile(path.join(dir, ".nvmrc"), "22");
+      const partial = await cli(["--token", "brf_x"], {}, dir);
+      expect(partial.code).toBe(0);
+      expect(partial.requests[0].body.repos).toMatchObject([{ skippedFiles: 1 }]);
+      expect(JSON.stringify(partial.requests[0].body)).not.toContain("package-lock.json");
+      expect(partial.err[1]).toContain("1 file could not be read, so Briff may miss advisories");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("exits 2 with a hint on a usage error and 1 when the upload fails", async () => {
     const usage = await cli([], {}, site);
     expect(usage.code).toBe(2);

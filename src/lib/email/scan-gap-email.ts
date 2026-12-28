@@ -19,15 +19,15 @@ export function renderScanGapEmail(
   const url = `${instanceUrl.replace(/\/$/, "")}/repos?show=all`;
   const one = repos.length === 1;
   const heading = one
-    ? "A repo is no longer scanned"
-    : `${repos.length} repos are no longer scanned`;
+    ? "A repo is not fully scanned"
+    : `${repos.length} repos are not fully scanned`;
   const lead = `Briff compares new advisories with the last scan it has. ${
     one ? "This repo's scan is" : "The scans of these repos are"
-  } out of date, so an advisory for something installed since then would not reach you.`;
+  } out of date or incomplete, so an advisory for something it misses would not reach you.`;
   const lines = repos.slice(0, LISTED).map((r) => `${r.name}: ${r.reason}`);
   if (repos.length > LISTED) lines.push(`${repos.length - LISTED} more on the Repos page`);
   const note =
-    "Check the scanner's last run, or the GitHub App's access to the repo. You hear about a repo again only after it was scanned in between.";
+    "Check the scanner's last run, or the GitHub App's access to the repo. You hear about a repo again only after a complete scan in between.";
   const footer = instanceFooter(REASON, instanceUrl);
   const subject = `Briff · ${heading.charAt(0).toLowerCase()}${heading.slice(1)}`;
   return {

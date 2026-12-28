@@ -16,6 +16,7 @@ import { isConstraintRow } from "@scan/runtimes";
 
 import { planAlertResolution } from "@/security/resolution";
 
+import { unreadableFiles } from "./scan-gap";
 import type { ScanBody, ScanDependency, ScanRuntime } from "./schema";
 
 /** An alert that comes back is told again only this long after its last mail: two checkouts of one
@@ -205,6 +206,7 @@ export async function ingestScan(
         source: body.source,
         existingId,
         repo: { ...repo, path: repo.path ?? null },
+        scanIssue: unreadableFiles(repo.skippedFiles),
         packageIds,
         now,
         completeSnapshots: options.completeSnapshots ?? false,
@@ -244,12 +246,15 @@ export async function writeRepoSnapshot(
     packageIds: ReadonlyMap<string, string>;
     now: Date;
     completeSnapshots: boolean;
+    /** Why this read is not the whole repo (`Repo.scanIssue`). */
+    scanIssue?: string | null;
     /** The snapshot is the user's own list (manual stacks); see planAlertResolution. */
     authoritative?: boolean;
     resolvedBy: AlertResolvedBy;
   }
 ): Promise<RepoIngestResult & { repoId: string }> {
   const { source, repo, packageIds, now, completeSnapshots, resolvedBy } = args;
+  const scanIssue = args.scanIssue ?? null;
   const existing = args.existingId ? { id: args.existingId } : null;
   const saved = existing
     ? await tx.repo.update({
@@ -258,8 +263,9 @@ export async function writeRepoSnapshot(
           path: repo.path,
           ecosystem: repo.ecosystem,
           lastScannedAt: now,
-          scanIssue: null,
-          scanGapNotifiedAt: null,
+          scanIssue,
+          // The same gap goes on: told once, not after every upload.
+          ...(scanIssue === null && { scanGapNotifiedAt: null }),
         },
       })
     : await tx.repo.create({
@@ -272,6 +278,7 @@ export async function writeRepoSnapshot(
           included: false,
           firstSeenAt: now,
           lastScannedAt: now,
+          scanIssue,
         },
       });
 
