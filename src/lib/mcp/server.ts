@@ -21,6 +21,13 @@ const repoArg = z
   .optional()
   .describe("The repo you work in: owner/repo from the git remote, or its folder name.");
 
+const pageArg = z
+  .number()
+  .int()
+  .min(1)
+  .optional()
+  .describe("Which page of a long list; an answer names the next one.");
+
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value }] });
 
 /** The tools a coding agent gets for one org. They read; nothing here may write or send. */
@@ -47,16 +54,16 @@ export function briffMcpServer(db: PrismaClient, orgId: string): McpServer {
       title: "Open security alerts",
       description:
         "Lists the packages with known vulnerabilities in the user's repos. Those used in real attacks come first, then the most severe.",
-      inputSchema: z.object({ repo: repoArg }),
+      inputSchema: z.object({ repo: repoArg, page: pageArg }),
       annotations,
     },
-    async ({ repo }) => {
+    async ({ repo, page }) => {
       const watch = await loadWatch(db, orgId, new Date());
       const { asked, missing } = pick(watch.repos, repo);
       if (missing) return text(missing);
       const names = asked && new Set(asked.map((r) => r.name));
       const groups = watch.groups((row) => !row.reviewed && (!names || names.has(row.repoName)));
-      return text(openAlertsAnswer(groups, watch.repos, asked ?? null));
+      return text(openAlertsAnswer(groups, watch.repos, asked ?? null, page));
     }
   );
 
@@ -91,10 +98,10 @@ export function briffMcpServer(db: PrismaClient, orgId: string): McpServer {
       title: "Watched repos",
       description:
         "Lists the user's repos with their number of open advisories and when Briff last scanned them.",
-      inputSchema: z.object({}),
+      inputSchema: z.object({ page: pageArg }),
       annotations,
     },
-    async () => text(reposAnswer((await loadWatch(db, orgId, new Date())).repos))
+    async ({ page }) => text(reposAnswer((await loadWatch(db, orgId, new Date())).repos, page))
   );
   return server;
 }

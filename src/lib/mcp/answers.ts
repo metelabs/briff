@@ -20,6 +20,24 @@ const MAX_PACKAGES = 50;
 const MAX_REPOS = 200;
 const MAX_NOTES = 20;
 
+/** One page of a list, and the sentence that leads to the next one. */
+function pageOf<T>(
+  items: readonly T[],
+  size: number,
+  page: number,
+  tool: string
+): { shown: T[]; more: string[] } {
+  const pages = Math.max(1, Math.ceil(items.length / size));
+  const at = Math.min(page, pages);
+  return {
+    shown: items.slice((at - 1) * size, at * size),
+    more:
+      at < pages
+        ? [`Page ${at} of ${pages}: call ${tool} again with page ${at + 1} for the rest.`]
+        : [],
+  };
+}
+
 const oneLine = (value: string): string => value.replace(/[\s`]+/g, " ").trim();
 const lastSegment = (name: string): string => name.slice(name.lastIndexOf("/") + 1);
 
@@ -84,34 +102,40 @@ function alertLine(group: AlertPackageGroup): string {
 export function openAlertsAnswer(
   groups: readonly AlertPackageGroup[],
   repos: readonly WatchedRepo[],
-  asked: readonly WatchedRepo[] | null
+  asked: readonly WatchedRepo[] | null,
+  page = 1
 ): string {
   const where = asked ? ` in ${asked.map((r) => oneLine(r.name)).join(", ")}` : "";
   const notes = [...reviewedNote(asked ?? repos), ...coverageNotes(asked ?? repos)];
   if (repos.length === 0) return reposAnswer(repos);
   if (groups.length === 0) return [`No open security alerts${where}.`, ...notes].join("\n");
-  const more = groups.length - MAX_PACKAGES;
+  const { shown, more } = pageOf(groups, MAX_PACKAGES, page, "open_alerts");
   return [
     `Open security alerts${where}, one line per package:`,
-    ...groups.slice(0, MAX_PACKAGES).map(alertLine),
-    ...(more > 0 ? [`${more} more packages; ask for one repo to see fewer.`] : []),
+    ...shown.map(alertLine),
+    ...more,
     ...notes,
     "Call fix_steps with a package (and the repo you work in) for the versions and commands.",
   ].join("\n");
 }
 
 export function fixStepsAnswer(groups: readonly AlertPackageGroup[], pkg: string): string {
-  const steps = groups.flatMap((g) => fixPrompt(g) ?? []);
-  return steps.length > 0
-    ? steps.join("\n\n")
-    : `No open alert for "${oneLine(pkg)}". Call open_alerts for the packages that have one.`;
+  if (groups.length === 0)
+    return `No open alert for "${oneLine(pkg)}". Call open_alerts for the packages that have one.`;
+  return groups
+    .map(
+      (g) =>
+        fixPrompt(g) ??
+        `${alertLine(g).slice(2)}\nThe alert is open, but Briff cannot tell a safe fix: the last scan did not show an installed version. Check the lockfile, and read ${g.advisories.map((a) => `https://osv.dev/vulnerability/${oneLine(a.osvId)}`).join(", ")}.`
+    )
+    .join("\n\n");
 }
 
-export function reposAnswer(repos: readonly WatchedRepo[]): string {
+export function reposAnswer(repos: readonly WatchedRepo[], page = 1): string {
   if (repos.length === 0) return "No repos are connected to Briff yet.";
-  const more = repos.length - MAX_REPOS;
+  const { shown, more } = pageOf(repos, MAX_REPOS, page, "repos");
   return [
-    ...repos.slice(0, MAX_REPOS).map((r) => {
+    ...shown.map((r) => {
       const state = !r.included
         ? "in no stream, not checked"
         : [
@@ -120,6 +144,6 @@ export function reposAnswer(repos: readonly WatchedRepo[]): string {
           ].join("; ");
       return `- ${oneLine(r.name)}: ${state}`;
     }),
-    ...(more > 0 ? [`${more} more repos.`] : []),
+    ...more,
   ].join("\n");
 }
