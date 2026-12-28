@@ -51,6 +51,15 @@
               "file": "docs/getting-started/alerts.md"
             }
           ]
+        },
+        {
+          "slug": "getting-started/coding-agents",
+          "title": "Coding agents (MCP)",
+          "parts": [
+            {
+              "file": "docs/getting-started/coding-agents.md"
+            }
+          ]
         }
       ]
     },

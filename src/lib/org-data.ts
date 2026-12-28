@@ -141,6 +141,7 @@ export function orgExportSections(
             id: true,
             name: true,
             prefix: true,
+            scope: true,
             createdAt: true,
             lastUsedAt: true,
             revokedAt: true,

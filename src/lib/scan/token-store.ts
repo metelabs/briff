@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { PrismaClient } from "@/generated/prisma/client";
+import type { ScanTokenScope } from "@/generated/prisma/enums";
 import { withOrg } from "@/lib/db/with-org";
 
 import { generateScanToken, type StoredScanToken } from "./tokens";
@@ -25,7 +26,7 @@ const VIEW_SELECT = {
 
 /**
  * The scan endpoint's token lookup. It runs before the org is known, so it is the one
- * ScanToken read outside withOrg; it returns only what resolveScanAuth needs.
+ * ScanToken read outside withOrg; it returns only what resolveScanAuth and resolveReadAuth need.
  */
 export function findScanTokenByHash(
   db: PrismaClient,
@@ -33,7 +34,7 @@ export function findScanTokenByHash(
 ): Promise<StoredScanToken | null> {
   return db.scanToken.findUnique({
     where: { tokenHash },
-    select: { id: true, orgId: true, revokedAt: true },
+    select: { id: true, orgId: true, revokedAt: true, scope: true, createdByUserId: true },
   });
 }
 
@@ -49,9 +50,30 @@ export async function touchScanToken(
   });
 }
 
+const USE_NOTED_MS = 5 * 60_000;
+
+/** `touchScanToken` for an agent's many requests: at most one write in five minutes. */
+export async function noteTokenUse(
+  db: PrismaClient,
+  orgId: string,
+  tokenId: string,
+  now: Date
+): Promise<void> {
+  const stale = new Date(now.getTime() - USE_NOTED_MS);
+  await withOrg(db, orgId).scanToken.updateMany({
+    where: { id: tokenId, OR: [{ lastUsedAt: null }, { lastUsedAt: { lt: stale } }] },
+    data: { lastUsedAt: now },
+  });
+}
+
 /** Active tokens first (newest first), then revoked ones. */
-export async function listScanTokens(db: PrismaClient, orgId: string): Promise<ScanTokenView[]> {
+export async function listScanTokens(
+  db: PrismaClient,
+  orgId: string,
+  scope: ScanTokenScope = "upload"
+): Promise<ScanTokenView[]> {
   const rows = await withOrg(db, orgId).scanToken.findMany({
+    where: { scope },
     select: VIEW_SELECT,
     orderBy: { createdAt: "desc" },
   });
@@ -61,11 +83,18 @@ export async function listScanTokens(db: PrismaClient, orgId: string): Promise<S
 export async function createScanToken(
   db: PrismaClient,
   orgId: string,
-  input: { name: string; userId: string | null }
+  input: { name: string; userId: string | null; scope?: ScanTokenScope }
 ): Promise<{ token: ScanTokenView; secret: string }> {
   const { secret, tokenHash, prefix } = generateScanToken();
   const token = await withOrg(db, orgId).scanToken.create({
-    data: { orgId, name: input.name, tokenHash, prefix, createdByUserId: input.userId },
+    data: {
+      orgId,
+      name: input.name,
+      tokenHash,
+      prefix,
+      scope: input.scope ?? "upload",
+      createdByUserId: input.userId,
+    },
     select: VIEW_SELECT,
   });
   return { token, secret };
@@ -92,7 +121,7 @@ export async function findActiveScanToken(
   name: string
 ): Promise<ScanTokenView | null> {
   return withOrg(db, orgId).scanToken.findFirst({
-    where: { name, revokedAt: null },
+    where: { name, revokedAt: null, scope: "upload" },
     orderBy: { createdAt: "desc" },
     select: VIEW_SELECT,
   });

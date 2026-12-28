@@ -72,6 +72,20 @@ export interface FixWording {
   transitive: string;
 }
 
+/** The sentences of every list of open alerts: the Alerts page and the coding agents' tools. */
+export function alertListWording(t: {
+  no_line_fix: string;
+  malware_fix: string;
+  fixed: string;
+}): FixWording {
+  return {
+    noLineFix: t.no_line_fix,
+    malware: t.malware_fix,
+    fixedIn: t.fixed,
+    transitive: "update the packages that pull it in",
+  };
+}
+
 // Ecosystem databases OSV merges records from; their ids are the duplicates a reader saw.
 const OSV_DATABASE_ID = /^(GHSA|GO|PYSEC|RUSTSEC|GMS)-/;
 

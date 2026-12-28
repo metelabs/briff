@@ -37,7 +37,7 @@ This file is the project guide for every coding agent and for people; `CLAUDE.md
 
 ```
 src/app/                 pages (/ home overview, /bulletins, /b/[id], /alerts, /stack, /repos, /streams, /settings, /settings/billing, /onboarding, /admin, /login, /signup, /pricing, /invite/[token]) + route
-                         handlers (/api/health, /api/scan, /api/export, /api/export/audit, /api/auth/[...all], /api/billing/paddle)
+                         handlers (/api/health, /api/scan, /api/export, /api/export/audit, /api/auth/[...all], /api/billing/paddle, /api/mcp)
 src/proxy.ts             Content-Security-Policy with a script nonce on every page (an inline script or a
                          statically rendered page would not run); `/` without a session cookie -> /landing
 src/app/landing, replay/, status/, docs/ public pages (no session, no tenant imports: src/test/public-routes.test.ts),
@@ -52,6 +52,7 @@ src/components/ui/       restyled primitives (button, input, card, toast, ...)
 src/lib/db/              getDb() (lazy Prisma client), withOrg() tenant layer
 src/lib/auth/            Better Auth config (lazy getAuth()), session helpers
 src/lib/jobs/            queue: enqueue (idempotent), claim (SKIP LOCKED), backoff
+src/lib/mcp/             coding agents' read-only tools at /api/mcp: answers.ts (pure texts), load.ts (withOrg), server.ts
 src/lib/scan/            /api/scan schema + ingest, scan tokens (tokens.ts pure, token-store.ts DB)
 src/lib/rss/, platforms/ ported from an earlier feed aggregator (SSRF-safe fetch, RSS/Atom parser, HN/GH/PH)
 src/lib/match/           deterministic item -> org matcher + stack loader
@@ -107,7 +108,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   These reads run before the org is known and are the only tenant reads outside the layer:
   the session's memberships (`getOrgContext`, the account menu's `listUserOrgs`, and
   `ensureUserHasOrg`'s count, all keyed by the user), the invite lookup by token hash
-  (`findInviteByToken`, `src/lib/members.ts`) and the scan token lookup by hash
+  (`findInviteByToken`, `src/lib/members.ts`) and the scan token lookup by hash, shared by `/api/scan` and `/api/mcp`
   (`findScanTokenByHash`, `src/lib/scan/token-store.ts`), and the GitHub App's installation
   lookup by GitHub id from webhooks and scan jobs (`findInstallation`, `src/lib/github/installations.ts`), the
   Paddle webhook's lookup of a subscription's org by Paddle's subscription id (`resolveSubscriptionOrg`,
@@ -177,8 +178,12 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   `lastUsedAt`, a revoked one is 401. Anything else is compared with the deprecated
   instance-wide `SCANNER_TOKEN` (org from `SCANNER_ORG_ID` or the only org), which logs a
   warning per upload.
+- Coding agents (`/api/mcp`, docs/getting-started/coding-agents.md): stateless MCP through `@modelcontextprotocol/server`.
+  Auth is a `ScanToken` with `scope = read` (`resolveReadAuth`): it cannot upload, an `upload` token cannot read, and
+  it works only while its creator is a member. Tools only read, and only return what Briff derived itself: never an
+  advisory summary, a release note or bulletin text (third-party words an agent could follow). A new tool keeps both rules.
 - Mutations from the UI are Server Actions; route handlers only for external callers
-  (`/api/scan`, `/api/health`, auth, the Paddle webhook) and the export downloads (`/api/export`, `/api/export/audit`).
+  (`/api/scan`, `/api/mcp`, `/api/health`, auth, the Paddle webhook) and the export downloads (`/api/export`, `/api/export/audit`).
 - Billing (docs/BILLING.md, hosted only): `Org.plan` is written only by the billing module
   (`applyOrgPlan`, `src/lib/billing/sync.ts`) and the admin's Edit limits action; both hold the
   per-org billing advisory lock and record `Org.planSource` (billing never touches `unlimited` and

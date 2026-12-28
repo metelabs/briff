@@ -28,7 +28,12 @@ export async function POST(request: Request): Promise<Response> {
     env.SCANNER_TOKEN
   );
   if (!auth.ok) {
-    const error = auth.reason === "revoked" ? "This scan token was revoked." : "Unauthorized";
+    const error =
+      auth.reason === "revoked"
+        ? "This scan token was revoked."
+        : auth.reason === "read-only"
+          ? "This token only reads (Settings → Coding agents). Create a scan token for uploads."
+          : "Unauthorized";
     return Response.json({ error }, { status: 401 });
   }
 

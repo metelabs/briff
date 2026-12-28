@@ -19,7 +19,7 @@ here for the technical detail. Keep its sub-processor list in step with the tabl
 - From you: account name, email, password hash (Better Auth), org name, streams, the interest
   profile text, feedback on bulletin items.
 - Derived: matches, alerts, bulletins, job runs.
-- Scan tokens are stored as a sha256 hash plus an 8-character display prefix; the secret is
+- Scan tokens and coding agents' read tokens are stored as a sha256 hash plus an 8-character display prefix; the secret is
   shown once and never stored.
 - Slack and webhook addresses and their signing secrets are stored encrypted (AES-256-GCM, a key
   derived from `BETTER_AUTH_SECRET`, which is not in the database).

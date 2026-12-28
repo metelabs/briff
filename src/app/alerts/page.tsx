@@ -19,7 +19,7 @@ import { loadMemberState, markAlertsSeen } from "@/lib/member-state";
 import { localScanCommands } from "@/lib/scan/workflow";
 import { PRODUCT_LANGUAGE, strings } from "@/lib/i18n";
 import { loadStreamScope, repoScope } from "@/lib/stream-scope";
-import { alertGroupsOf, type AlertPackageGroup } from "@/pipeline/alert-groups";
+import { alertGroupsOf, alertListWording, type AlertPackageGroup } from "@/pipeline/alert-groups";
 import { showReviewedParam, splitReviewed } from "@/pipeline/alert-review";
 import {
   ALERT_SECTIONS,
@@ -136,12 +136,7 @@ export default async function AlertsPage({
   const resolvedThisWeek = resolvedSince(resolvedRows, weekStart);
   const baseImages = await loadBaseImageGroups(getDb(), ctx.orgId, repoScope(scope));
   const withInstalls = await attachInstalls(db, rows);
-  const wording = {
-    noLineFix: t.no_line_fix,
-    malware: t.malware_fix,
-    fixedIn: t.fixed,
-    transitive: "update the packages that pull it in",
-  };
+  const wording = alertListWording(t);
   // Reviewed first-scan backlog is hidden unless asked for; new alerts never are.
   const { open, reviewed } = splitReviewed(withInstalls);
   const inSection = (section: AlertSection) =>

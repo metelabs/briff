@@ -65,6 +65,13 @@ export function lookupAllowed(userId: string, now = Date.now()): boolean {
   return take(`lookup ${userId}`, LOOKUPS_PER_HOUR, now);
 }
 
+/** Requests one coding agent's token may make per hour; a session takes a handful. */
+export const MCP_REQUESTS_PER_HOUR = 1200;
+
+export function mcpRequestAllowed(tokenId: string, now = Date.now()): boolean {
+  return take(`mcp ${tokenId}`, MCP_REQUESTS_PER_HOUR, now);
+}
+
 /** The narrower window of one IP guessing one account's password. */
 export function accountSignInAllowed(
   email: string,

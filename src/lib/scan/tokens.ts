@@ -36,12 +36,14 @@ export interface StoredScanToken {
   id: string;
   orgId: string;
   revokedAt: Date | null;
+  scope: "upload" | "read";
+  createdByUserId: string | null;
 }
 
 export type ScanAuth =
   | { ok: true; kind: "token"; orgId: string; tokenId: string }
   | { ok: true; kind: "legacy" }
-  | { ok: false; reason: "missing" | "revoked" | "invalid" };
+  | { ok: false; reason: "missing" | "revoked" | "invalid" | "read-only" };
 
 /**
  * Resolves the caller of POST /api/scan. A `brf_` secret is looked up by its hash and
@@ -57,6 +59,8 @@ export async function resolveScanAuth(
   if (!secret) return { ok: false, reason: "missing" };
   if (isScanTokenSecret(secret)) {
     const row = await findByHash(hashScanToken(secret));
+    // A coding agent's token must not be able to change what Briff believes about a repo.
+    if (row?.scope === "read") return { ok: false, reason: "read-only" };
     if (row) {
       return row.revokedAt
         ? { ok: false, reason: "revoked" }
@@ -65,4 +69,25 @@ export async function resolveScanAuth(
   }
   if (legacyToken && safeEqual(secret, legacyToken)) return { ok: true, kind: "legacy" };
   return { ok: false, reason: "invalid" };
+}
+
+export type ReadAuth =
+  { ok: true; orgId: string; tokenId: string } | { ok: false; reason: "missing" | "invalid" };
+
+/**
+ * Resolves the caller of /api/mcp. Only a `read` token counts (an upload token sits in CI
+ * secrets and must not read alerts), and only while the person who made it is still a member.
+ */
+export async function resolveReadAuth(
+  authorization: string | null,
+  findByHash: (tokenHash: string) => Promise<StoredScanToken | null>,
+  isMember: (orgId: string, userId: string) => Promise<boolean>
+): Promise<ReadAuth> {
+  const secret = bearerToken(authorization);
+  if (!secret) return { ok: false, reason: "missing" };
+  const row = isScanTokenSecret(secret) ? await findByHash(hashScanToken(secret)) : null;
+  if (!row || row.scope !== "read" || row.revokedAt || !row.createdByUserId)
+    return { ok: false, reason: "invalid" };
+  if (!(await isMember(row.orgId, row.createdByUserId))) return { ok: false, reason: "invalid" };
+  return { ok: true, orgId: row.orgId, tokenId: row.id };
 }

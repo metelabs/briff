@@ -317,13 +317,15 @@ export interface ScanTokenRow {
   revoked: string | null;
 }
 
-export function ScanTokenList({ tokens }: { tokens: ScanTokenRow[] }) {
+export function ScanTokenList({
+  tokens,
+  empty = "No tokens yet. Create one for each scanner: a GitHub Action, a laptop, a server.",
+}: {
+  tokens: ScanTokenRow[];
+  empty?: string;
+}) {
   if (tokens.length === 0) {
-    return (
-      <p className="text-fg-muted text-[13.5px]">
-        No tokens yet. Create one for each scanner: a GitHub Action, a laptop, a server.
-      </p>
-    );
+    return <p className="text-fg-muted text-[13.5px]">{empty}</p>;
   }
   return (
     <ul>
@@ -363,8 +365,8 @@ function RevokeScanTokenButton({ token }: { token: ScanTokenRow }) {
       title="Revoke this token?"
       description={
         <>
-          Scanners that send <b className="font-medium">{token.name}</b> ({token.prefix}…) get HTTP
-          401 from now on. This cannot be undone; create a new token to reconnect them.
+          Whatever uses <b className="font-medium">{token.name}</b> ({token.prefix}…) gets HTTP 401
+          from now on. This cannot be undone; create a new token to reconnect them.
         </>
       }
       confirmLabel="Revoke token"

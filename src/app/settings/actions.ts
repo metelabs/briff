@@ -96,6 +96,23 @@ export async function createScanTokenAction(
   form: FormData
 ): Promise<ScanTokenFormState> {
   const ctx = await requireOrgContext();
+  return createToken(ctx, form, "upload");
+}
+
+/** A coding agent's token: it reads as the member who made it, for as long as they are one. */
+export async function createAgentTokenAction(
+  _prev: ScanTokenFormState,
+  form: FormData
+): Promise<ScanTokenFormState> {
+  const ctx = await requireOrgContext();
+  return createToken(ctx, form, "read");
+}
+
+async function createToken(
+  ctx: { orgId: string; userId: string },
+  form: FormData,
+  scope: "upload" | "read"
+): Promise<ScanTokenFormState> {
   const raw = String(form.get("name") ?? "");
   const parsed = scanTokenNameSchema.safeParse(raw);
   if (!parsed.success) {
@@ -104,8 +121,12 @@ export async function createScanTokenAction(
   const { token, secret } = await createScanToken(getDb(), ctx.orgId, {
     name: parsed.data,
     userId: ctx.userId,
+    scope,
   });
-  log.info({ orgId: ctx.orgId, userId: ctx.userId, tokenId: token.id }, "scan token created");
+  log.info(
+    { orgId: ctx.orgId, userId: ctx.userId, tokenId: token.id, scope },
+    "scan token created"
+  );
   revalidatePath("/settings");
   return { ok: true, message: null, secret, name: token.name };
 }

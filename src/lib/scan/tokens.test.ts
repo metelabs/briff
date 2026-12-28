@@ -6,6 +6,7 @@ import {
   generateScanToken,
   hashScanToken,
   isScanTokenSecret,
+  resolveReadAuth,
   resolveScanAuth,
   type StoredScanToken,
 } from "./tokens";
@@ -53,8 +54,20 @@ describe("resolveScanAuth", () => {
   const active = generateScanToken();
   const revoked = generateScanToken();
   const rows = {
-    [active.tokenHash]: { id: "t1", orgId: "org-a", revokedAt: null },
-    [revoked.tokenHash]: { id: "t2", orgId: "org-b", revokedAt: new Date("2026-10-01") },
+    [active.tokenHash]: {
+      id: "t1",
+      orgId: "org-a",
+      revokedAt: null,
+      scope: "upload" as const,
+      createdByUserId: "u1",
+    },
+    [revoked.tokenHash]: {
+      id: "t2",
+      orgId: "org-b",
+      revokedAt: new Date("2026-10-01"),
+      scope: "upload" as const,
+      createdByUserId: "u1",
+    },
   };
 
   it("resolves the org from a Bearer scan token", async () => {
@@ -114,5 +127,39 @@ describe("resolveScanAuth", () => {
         reason: "missing",
       });
     }
+  });
+});
+
+describe("resolveReadAuth", () => {
+  const read = generateScanToken();
+  const row = {
+    id: "t3",
+    orgId: "org-a",
+    revokedAt: null,
+    scope: "read" as const,
+    createdByUserId: "u1",
+  };
+  const ask = (over: Partial<StoredScanToken> = {}, member = true) =>
+    resolveReadAuth(
+      `Bearer ${read.secret}`,
+      async (hash) => (hash === read.tokenHash ? { ...row, ...over } : null),
+      async (orgId, userId) => member && orgId === "org-a" && userId === "u1"
+    );
+
+  it("lets a member's read token read, and never upload", async () => {
+    expect(await ask()).toEqual({ ok: true, orgId: "org-a", tokenId: "t3" });
+    const { find } = lookupOf({ [read.tokenHash]: row });
+    expect(await resolveScanAuth(`Bearer ${read.secret}`, find, LEGACY)).toEqual({
+      ok: false,
+      reason: "read-only",
+    });
+  });
+
+  it("refuses an upload token, a revoked one and one whose creator left", async () => {
+    const refused = { ok: false, reason: "invalid" };
+    expect(await ask({ scope: "upload" })).toEqual(refused);
+    expect(await ask({ revokedAt: new Date() })).toEqual(refused);
+    expect(await ask({}, false)).toEqual(refused);
+    expect(await ask({ createdByUserId: null })).toEqual(refused);
   });
 });
