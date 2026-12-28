@@ -308,6 +308,12 @@ model BillingEvent {
   @@map("billing_event")
 }
 
+// Scanners only send (POST /api/scan), coding agents only read (/api/mcp).
+enum ScanTokenScope {
+  upload
+  read
+}
+
 // Bearer secret a scanner sends to POST /api/scan; the token decides the org. Only the
 // sha256 of the secret is stored (it is shown once, at creation). Revoked rows are kept
 // so the list still shows what was cut off.
@@ -319,6 +325,7 @@ model ScanToken {
   tokenHash       String    @unique
   // First 8 characters of the secret (`brf_` + 4), for display only.
   prefix          String
+  scope           ScanTokenScope @default(upload)
   createdAt       DateTime  @default(now())
   lastUsedAt      DateTime?
   revokedAt       DateTime?

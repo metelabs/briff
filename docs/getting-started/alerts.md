@@ -59,7 +59,7 @@ Copy button. The page follows the stream chosen in the top bar.
 
 **Copy prompt** on a package copies its fix as a task for a coding agent (Claude Code, Codex, Cursor): the
 step per repository, the advisory ids and the rules to follow. It holds only what Briff worked out
-itself, never text from an advisory. Run it in the repository, and review the change like any other.
+itself, never text from an advisory. An agent can also [read the alerts itself](coding-agents.md). Run it in the repository, and review the change like any other.
 
 ## Fixed advisories
 

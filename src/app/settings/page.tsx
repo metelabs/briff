@@ -13,7 +13,8 @@ import { getDb } from "@/lib/db/client";
 import { withOrg } from "@/lib/db/with-org";
 import { smtpConfig } from "@/lib/email/mailer";
 import { fullDate, plural, shortDate, shortDateTime } from "@/lib/format";
-import { listScanTokens } from "@/lib/scan/token-store";
+import { getEnv } from "@/lib/env";
+import { listScanTokens, type ScanTokenView } from "@/lib/scan/token-store";
 import { listDeliveryTargets, targetsAllowed } from "@/lib/delivery-targets/store";
 import { teamFeaturePlan } from "@/lib/plans";
 import { loadMembers, loadOpenInvites, loadOrgEvents, ORG_NAME_MAX } from "@/lib/members";
@@ -36,6 +37,7 @@ import {
   SectionIndex,
   SignOutButton,
 } from "./_client";
+import { ConnectAgentButton } from "./_agents";
 import { BillingSummary } from "./_billing";
 import { NewTargetButton, TargetList } from "./_integrations";
 import { InviteForm, MemberList, OrgNameForm, PendingInvites } from "./_members";
@@ -50,6 +52,7 @@ const SECTIONS = [
   { id: "integrations", label: "Integrations" },
   { id: "github", label: "GitHub App" },
   { id: "scan-tokens", label: "Scan tokens" },
+  { id: "coding-agents", label: "Coding agents" },
   { id: "organisation", label: "Organisation" },
   { id: "members", label: "Members" },
   { id: "billing", label: "Billing" },
@@ -90,6 +93,17 @@ function Block({
   );
 }
 
+function tokenRow(t: ScanTokenView) {
+  return {
+    id: t.id,
+    name: t.name,
+    prefix: t.prefix,
+    created: shortDate(t.createdAt),
+    lastUsed: t.lastUsedAt ? shortDateTime(t.lastUsedAt) : null,
+    revoked: t.revokedAt ? shortDate(t.revokedAt) : null,
+  };
+}
+
 function formatWeight(value: number): string {
   return value > 0 ? `+${value}` : String(value);
 }
@@ -104,6 +118,7 @@ export default async function SettingsPage() {
     user,
     streams,
     tokens,
+    agentTokens,
     org,
     github,
     capacity,
@@ -132,6 +147,7 @@ export default async function SettingsPage() {
       select: { id: true, name: true, _count: { select: { repos: true } } },
     }),
     listScanTokens(db, ctx.orgId),
+    listScanTokens(db, ctx.orgId, "read"),
     db.org.findUniqueOrThrow({ where: { id: ctx.orgId }, select: { name: true } }),
     loadGithubAppState(ctx.orgId),
     loadOrgCapacity(db, ctx.orgId),
@@ -413,16 +429,31 @@ export default async function SettingsPage() {
                 <NewScanTokenButton />
               </div>
             </div>
-            <ScanTokenList
-              tokens={tokens.map((t) => ({
-                id: t.id,
-                name: t.name,
-                prefix: t.prefix,
-                created: shortDate(t.createdAt),
-                lastUsed: t.lastUsedAt ? shortDateTime(t.lastUsedAt) : null,
-                revoked: t.revokedAt ? shortDate(t.revokedAt) : null,
-              }))}
-            />
+            <ScanTokenList tokens={tokens.map(tokenRow)} />
+          </Block>
+
+          <Block
+            id="coding-agents"
+            index={6}
+            title="Coding agents"
+            sub={
+              <>
+                Claude Code, Cursor and other agents that speak MCP can read the open alerts and
+                their fixes while they work in your repo. Read only, and a token stops working when
+                its creator leaves.{" "}
+                <Link href="/docs/getting-started/coding-agents" className="text-brand underline">
+                  How it works
+                </Link>
+              </>
+            }
+          >
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+              <span className="text-fg-muted text-[12.5px]">
+                {plural(agentTokens.filter((t) => !t.revokedAt).length, "active token")}
+              </span>
+              <ConnectAgentButton apiUrl={getEnv().BETTER_AUTH_URL} />
+            </div>
+            <ScanTokenList tokens={agentTokens.map(tokenRow)} empty="No agent is connected yet." />
           </Block>
 
           <Block
