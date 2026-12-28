@@ -420,7 +420,7 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
     const team = { plan: "team", interval: "year" } as const;
 
     // Free: both plans, with the org's signed id in custom_data.
-    expect(await checkoutSession(db, "sandbox", actor, pro, secret)).toMatchObject({
+    expect(await checkoutSession(db, "sandbox", actor, pro, secret, null)).toMatchObject({
       ok: true,
       session: {
         priceId: "pri_01m6f8cst11wvmmvpcw6k6q9xa",
@@ -428,27 +428,33 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
         customData: { orgId },
       },
     });
-    expect(await checkoutSession(db, "sandbox", { orgId: orgA, ...member }, pro, secret)).toEqual({
+    expect(
+      await checkoutSession(db, "sandbox", { orgId: orgA, ...member }, pro, secret, null)
+    ).toEqual({
       ok: false,
       message: "Only an owner can manage billing.",
     });
 
     // Pro set by the instance admin, no subscription: nothing to buy (the bug: it offered Pro).
     await db.org.update({ where: { id: orgId }, data: { plan: "pro", planSource: "admin" } });
-    expect(await checkoutSession(db, "sandbox", actor, pro, secret)).toEqual({
+    expect(await checkoutSession(db, "sandbox", actor, pro, secret, null)).toEqual({
       ok: false,
       message: ADMIN_PLAN_NOTICE,
     });
-    expect(await checkoutSession(db, "sandbox", actor, team, secret)).toMatchObject({ ok: false });
+    expect(await checkoutSession(db, "sandbox", actor, team, secret, null)).toMatchObject({
+      ok: false,
+    });
     await db.org.update({ where: { id: orgId }, data: { plan: "unlimited" } });
-    expect(await checkoutSession(db, "sandbox", actor, team, secret)).toEqual({
+    expect(await checkoutSession(db, "sandbox", actor, team, secret, null)).toEqual({
       ok: false,
       message: ADMIN_PLAN_NOTICE,
     });
 
     // An admin-set Free (overrides only) may buy Pro; the paid plan then belongs to billing.
     await db.org.update({ where: { id: orgId }, data: { plan: "free", planSource: "admin" } });
-    expect(await checkoutSession(db, "sandbox", actor, pro, secret)).toMatchObject({ ok: true });
+    expect(await checkoutSession(db, "sandbox", actor, pro, secret, null)).toMatchObject({
+      ok: true,
+    });
     await seed(orgId, `sub_f_${suffix}`, "ctm_f", "active", new Date());
     const org = await db.org.findUniqueOrThrow({ where: { id: orgId } });
     expect({ plan: org.plan, planSource: org.planSource }).toEqual({
@@ -457,21 +463,25 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
     });
 
     // A live subscription changes plan under Billing, never through a second checkout.
-    expect(await checkoutSession(db, "sandbox", actor, team, secret)).toMatchObject({
+    expect(await checkoutSession(db, "sandbox", actor, team, secret, null)).toMatchObject({
       ok: false,
       message: expect.stringContaining("already has a subscription"),
     });
 
     // Canceled but still in its paid period: Pro is the current plan, Team can be bought.
     await withOrg(db, orgId).subscription.updateMany({ data: { status: "canceled" } });
-    expect(await checkoutSession(db, "sandbox", actor, pro, secret)).toEqual({
+    expect(await checkoutSession(db, "sandbox", actor, pro, secret, null)).toEqual({
       ok: false,
       message: "This organisation already has that plan.",
     });
-    expect(await checkoutSession(db, "sandbox", actor, team, secret)).toMatchObject({
-      ok: true,
-      session: { customer: { id: "ctm_f" } },
-    });
+    // The org's Paddle customer is used only while it is this owner's own address.
+    const buyer = async (customerEmail: () => Promise<string>) => {
+      const res = await checkoutSession(db, "sandbox", actor, team, secret, { customerEmail });
+      return res.ok ? res.session.customer : res;
+    };
+    expect(await buyer(async () => owner.email.toUpperCase())).toEqual({ id: "ctm_f" });
+    expect(await buyer(async () => "former-payer@example.com")).toEqual({ email: owner.email });
+    expect(await buyer(() => Promise.reject(new Error("down")))).toEqual({ email: owner.email });
   });
 
   it("starts no checkout for an unverified email address", async () => {
@@ -483,7 +493,8 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
         "sandbox",
         { orgId, ...owner },
         { plan: "pro", interval: "month" },
-        "a".repeat(32)
+        "a".repeat(32),
+        null
       );
     const verified = (emailVerified: boolean) =>
       db.user.update({ where: { id: owner.userId }, data: { emailVerified } });

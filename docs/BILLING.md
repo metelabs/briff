@@ -44,7 +44,7 @@ not code.
    `frameInitialHeight`, `frameStyle`, `theme` from the app's theme when it opens). With
    `BRIFF_CHECKOUT=overlay` the same button opens Paddle's overlay over the billing page. Either
    way the checkout starts with `startCheckoutAction`, which returns the price id, the owner's
-   email (or the org's existing Paddle customer) and `customData: { orgId, orgSig }`; `orgSig`
+   email (or the org's existing Paddle customer, when it has that same email) and `customData: { orgId, orgSig }`; `orgSig`
    is an HMAC of the org id keyed from `BETTER_AUTH_SECRET` (`src/lib/billing/org-link.ts`), so
    a buyer cannot attach a subscription to another org by editing the custom data.
    The action refuses (with a toast) a plan the org already has, any checkout next to a live

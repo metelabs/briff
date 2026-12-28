@@ -99,7 +99,8 @@ export async function startCheckoutAction(input: unknown) {
     config.env,
     { orgId: ctx.orgId, userId: ctx.userId, email: ctx.email },
     terms.data,
-    getEnv().BETTER_AUTH_SECRET
+    getEnv().BETTER_AUTH_SECRET,
+    setup(ctx)?.api ?? null
   );
 }
 
