@@ -4,6 +4,7 @@ import { ApiError } from "@paddle/paddle-node-sdk";
 
 import type { PrismaClient } from "@/generated/prisma/client";
 import { withOrg } from "@/lib/db/with-org";
+import { SUPPORT_EMAIL } from "@/lib/legal";
 import { log } from "@/lib/log";
 import { memberRole } from "@/lib/members";
 
@@ -254,6 +255,11 @@ export async function resumeSubscription(
   }
 }
 
+/** Paddle keeps the address of the checkout, also after the payer changed theirs in Briff. */
+function payerOnly(payer: string): string {
+  return `Payment details belong to ${payer}, who pays for this plan. Ask them to change the payment method here. If that is an old address of yours, write to ${SUPPORT_EMAIL} and we move the subscription to your new one.`;
+}
+
 /**
  * A portal session for the org's Paddle customer, only for the person who pays: a Paddle
  * customer is one email and may pay for other orgs too, whose invoices and cards a co-owner of
@@ -279,7 +285,7 @@ export async function portalUrl(
     if (payer && payer.toLowerCase() !== actor.email.toLowerCase()) {
       return {
         ok: false,
-        message: `Payment details belong to ${payer}, who pays for this plan. Ask them to open this page and use Manage payment method.`,
+        message: payerOnly(payer),
       };
     }
     const ids = subs
@@ -468,7 +474,7 @@ export async function paymentMethodUrl(
     if (payer && payer.toLowerCase() !== actor.email.toLowerCase()) {
       return {
         ok: false,
-        message: `Payment details belong to ${payer}, who pays for this plan. Ask them to update the payment method.`,
+        message: payerOnly(payer),
       };
     }
     const direct = await api.paymentMethodUpdateUrl(current.paddleSubscriptionId);

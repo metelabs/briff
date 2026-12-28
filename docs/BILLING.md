@@ -112,6 +112,12 @@ signed-in owner's): a Paddle customer is one email and may pay for other orgs to
 invoices and cards a co-owner of this org must not see. Billing history lists only the
 transactions of this org's own subscriptions.
 
+Paddle keeps the address of the checkout when its owner changes their email in Briff, so they can no
+longer open the portal; the page then points them to support. Change the customer's email in the
+Paddle dashboard (**Customers** → the old address) only after a reply from the **old** address:
+co-owners see the payer's address, dates and amounts here, so knowing them proves nothing. Without
+access to the old mailbox they cancel the plan under Billing and subscribe again once it ended.
+
 Deleting an organisation cancels every subscription that is not canceled yet (paused ones too)
 immediately through the API first;
 if that fails the org is not deleted.

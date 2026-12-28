@@ -230,7 +230,7 @@ describe.skipIf(!url)("billing management, tenant checks and billing-check", () 
     );
     expect(await portalUrl(db, api, { orgId: orgA, ...owner })).toMatchObject({
       ok: false,
-      message: expect.stringContaining("payer@example.com"),
+      message: expect.stringMatching(/payer@example\.com.*old address of yours, write to support@/),
     });
     expect(
       await portalUrl(db, api, { orgId: orgA, userId: owner.userId, email: "PAYER@example.com" })
