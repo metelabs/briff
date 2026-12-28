@@ -4,6 +4,7 @@ import { betterAuth } from "better-auth";
 import { prismaAdapter } from "better-auth/adapters/prisma";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { nextCookies } from "better-auth/next-js";
+import { twoFactor } from "better-auth/plugins/two-factor";
 
 import { getDb } from "@/lib/db/client";
 import { getEnv } from "@/lib/env";
@@ -11,8 +12,9 @@ import { log } from "@/lib/log";
 import { acceptInvite } from "@/lib/members";
 import { createOrgForUser } from "@/lib/org";
 import { sendPasswordResetEmail, sendVerificationEmailTo } from "./auth-email";
+import { endSessionsWithoutCode } from "./two-factor";
 import { VERIFIED_CALLBACK, VERIFY_LINK_SECONDS } from "./verify-link";
-import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED } from "./github-sign-in";
+import { githubSignIn, SIGNUP_CLOSED, SIGNUP_LIMITED, TWO_FACTOR_ACCOUNT } from "./github-sign-in";
 import { inviteSignupFor } from "./invite-signup";
 import { emailChangeVoided } from "./pending-email-change";
 import {
@@ -66,6 +68,7 @@ function createAuth() {
           });
         }
       }),
+      after: createAuthMiddleware((ctx) => endSessionsWithoutCode(db, ctx)),
     },
     emailAndPassword: {
       enabled: true,
@@ -104,9 +107,21 @@ function createAuth() {
       account: {
         create: {
           // Signing in needs the GitHub user once; its tokens are never kept.
-          before: async (account) => ({
-            data: { ...account, accessToken: null, refreshToken: null, idToken: null },
-          }),
+          before: async (account) => {
+            // GitHub sign-in asks for no code here, so whoever controls the mailbox could walk
+            // around the second factor with a new GitHub account.
+            if (
+              account.providerId !== "credential" &&
+              (await db.user.count({ where: { id: account.userId, twoFactorEnabled: true } })) > 0
+            )
+              throw new APIError("FORBIDDEN", {
+                code: TWO_FACTOR_ACCOUNT,
+                message: "This account is protected by a second factor.",
+              });
+            return {
+              data: { ...account, accessToken: null, refreshToken: null, idToken: null },
+            };
+          },
         },
       },
       user: {
@@ -157,7 +172,8 @@ function createAuth() {
         },
       },
     },
-    plugins: [nextCookies()],
+    // nextCookies stays last: it hands the cookies of the others to Server Actions.
+    plugins: [twoFactor({ issuer: "Briff" }), nextCookies()],
   });
 }
 

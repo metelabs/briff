@@ -57,6 +57,21 @@ const RULES: Rule[] = [
     value: "changed",
     flash: () => ({ kind: "ok", message: "Password changed. Other devices were signed out." }),
   },
+  {
+    path: "/settings",
+    param: "two-factor",
+    value: "on",
+    flash: () => ({
+      kind: "ok",
+      message: "Two-factor sign-in is on. Other devices were signed out.",
+    }),
+  },
+  {
+    path: "/settings",
+    param: "two-factor",
+    value: "off",
+    flash: () => ({ kind: "ok", message: "Two-factor sign-in is off." }),
+  },
   // The checkout page navigates here once the webhook stored the subscription.
   ...PAID_PLAN_IDS.map((plan): Rule => ({
     path: "/settings/billing",

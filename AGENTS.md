@@ -167,6 +167,10 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   when GitHub and Briff both verified the address; never add a trusted provider. Its tokens are never
   stored (the `account.create` hook drops them, `updateAccountOnSignIn` is off). Not offered on invite
   pages or for the first account.
+- Two-factor sign-in (Better Auth's `twoFactor` plugin, TOTP + recovery codes; Settings → Account, `src/app/settings/two-factor-actions.ts`):
+  optional, for accounts with a password. `signInAction` returns `needsCode`, `verifyCodeAction` is the second step (the invite travels
+  along). The plugin guards password sign-in only, so the `account.create` hook refuses to join a GitHub account to a protected one
+  (`TWO_FACTOR_ACCOUNT`); one joined before keeps working. Turning it on ends the other sessions (`endSessionsWithoutCode`, an after-hook, so the HTTP endpoint is covered too).
 - Scan auth (`/api/scan`, `src/lib/scan/tokens.ts`): `Authorization: Bearer brf_<40 url-safe>`
   is a per-org `ScanToken` (created in Settings → Scan tokens, secret shown once, only its
   sha256 `tokenHash` and an 8-char `prefix` stored); the token decides the org and gets

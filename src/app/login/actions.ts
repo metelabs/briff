@@ -18,6 +18,8 @@ import { STREAM_COOKIE } from "@/lib/stream-scope";
 
 export interface AuthFormState {
   error: string | null;
+  /** The password was right; the account also wants a code (`verifyCodeAction`). */
+  needsCode?: boolean;
 }
 
 const signInSchema = z.object({
@@ -59,12 +61,48 @@ export async function signInAction(_prev: AuthFormState, form: FormData): Promis
       body: parsed.data,
       headers: await authHeaders(),
     });
+    // The plugin's answer when a code is still missing; Better Auth's types leave it out.
+    if ("twoFactorRedirect" in res) return { error: null, needsCode: true };
     userId = res.user.id;
   } catch (err) {
     log.warn({ err }, "auth: sign-in failed");
     if (tooManyAttempts(err)) return { error: "Too many attempts. Try again in one hour." };
     return { error: "Invalid email or password." };
   }
+  return enter(form, userId);
+}
+
+/** The second step of signInAction: a code from the authenticator app, or a recovery code. */
+export async function verifyCodeAction(
+  _prev: AuthFormState,
+  form: FormData
+): Promise<AuthFormState> {
+  const code = String(form.get("code") ?? "").replace(/\s/g, "");
+  if (!code || code.length > 40) return { error: "Enter the code from your app.", needsCode: true };
+  let userId: string;
+  try {
+    const args = { body: { code }, headers: await authHeaders() };
+    const { api } = getAuth();
+    const res = /^\d{6}$/.test(code)
+      ? await api.verifyTOTP(args)
+      : await api.verifyBackupCode(args);
+    userId = res.user.id;
+  } catch (err) {
+    log.warn({ err }, "auth: second factor failed");
+    const reason = err instanceof APIError ? err.body?.code : undefined;
+    if (reason === "INVALID_TWO_FACTOR_COOKIE" || reason === "TOO_MANY_ATTEMPTS_REQUEST_NEW_CODE")
+      return { error: "This sign-in has expired. Enter your password again." };
+    if (reason === "ACCOUNT_TEMPORARILY_LOCKED")
+      return { error: "Too many wrong codes. Try again in 15 minutes.", needsCode: true };
+    if (tooManyAttempts(err))
+      return { error: "Too many attempts. Try again in one hour.", needsCode: true };
+    return { error: "That code is not right.", needsCode: true };
+  }
+  return enter(form, userId);
+}
+
+/** Opens the app after a sign-in, joining the invite's org when the form carries one. */
+async function enter(form: FormData, userId: string): Promise<never> {
   const invite = inviteOf(form);
   if (invite) {
     const joined = await acceptInvite(getDb(), { token: invite, userId });

@@ -178,7 +178,7 @@ docker compose start web worker
 > **Warning**
 > Keep `.env` with the backup: `BETTER_AUTH_SECRET` signs sessions and the links in emails
 > (feedback links stop working with a new one) and encrypts Slack and webhook addresses (they have to
-> be added again).
+> be added again) and two-factor secrets (turn them off as below, then set them up again).
 
 Copy dumps off the server, e.g. a nightly cron
 line `0 2 * * * cd /opt/briff && docker compose exec -T postgres pg_dump -U briff -d briff --clean --if-exists | gzip > /var/backups/briff-$(date +\%F).sql.gz`.
@@ -200,6 +200,23 @@ line `0 2 * * * cd /opt/briff && docker compose exec -T postgres pg_dump -U brif
   docker compose logs --since 1h worker | grep '"level":"error"'   # errors only
   ```
   Warnings and errors go to stderr, the rest to stdout. `LOG_LEVEL=debug` in `.env` for more.
+
+## Someone lost their authenticator app
+
+Two-factor sign-in (Settings → Account) also accepts the recovery codes shown when it was turned on.
+Without those, check that the request really comes from that person, then turn it off for them:
+
+```bash
+cd /opt/briff
+docker compose exec -T postgres psql -U briff -d briff -v ON_ERROR_STOP=1 -v email="ada@example.com" <<'SQL'
+BEGIN;
+DELETE FROM two_factor WHERE "userId" = (SELECT id FROM "user" WHERE email = :'email');
+UPDATE "user" SET "twoFactorEnabled" = false WHERE email = :'email';
+COMMIT;
+SQL
+```
+
+You should see `DELETE 1` and `UPDATE 1`. They sign in with their password and can turn it on again.
 
 ## Trial on an existing Docker host
 

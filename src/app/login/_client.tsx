@@ -9,7 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useResultToast } from "@/components/ui/toast";
 
-import { type AuthFormState, githubSignInAction, signInAction, signUpAction } from "./actions";
+import {
+  type AuthFormState,
+  githubSignInAction,
+  signInAction,
+  signUpAction,
+  verifyCodeAction,
+} from "./actions";
 import { type AuthMode, signupFooter } from "./signup-state";
 
 const INITIAL: AuthFormState = { error: null };
@@ -43,6 +49,7 @@ export function AuthForm({ mode, allowSignup, signup, invite, github, notice }: 
   const footer = invite ? null : signupFooter(mode, allowSignup);
   const pending = signingUp ? signUpPending : signInPending;
   useResultToast(state, { ok: false, message: state.error });
+  if (!signingUp && signInState.needsCode) return <CodeForm invite={invite} />;
   const title = invite
     ? `Join ${invite.orgName} on Briff`
     : mode === "bootstrap"
@@ -177,6 +184,52 @@ export function AuthForm({ mode, allowSignup, signup, invite, github, notice }: 
         <p className="text-fg-muted mt-[18px] text-center text-[12.5px]">
           Sign-ups are closed on this instance. To get an account, ask the operator who runs it.
         </p>
+      )}
+    </>
+  );
+}
+
+/** After the password, for an account with two-factor sign-in. */
+function CodeForm({ invite }: { invite?: AuthInvite }) {
+  const [state, action, pending] = useActionState(verifyCodeAction, INITIAL);
+  useResultToast(state, { ok: false, message: state.error });
+  const expired = state.error !== null && !state.needsCode;
+  return (
+    <>
+      <h1 className="type-page rise mb-2 [font-size:clamp(28px,6vw,36px)]">Enter your code</h1>
+      <p className="text-fg-muted rise mb-6 text-[15px] [--i:1]">
+        Open your authenticator app and type the 6 digits it shows for Briff. A recovery code works
+        too.
+      </p>
+      {expired ? (
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          onClick={() => window.location.reload()}
+        >
+          Enter your password again
+        </Button>
+      ) : (
+        <form action={action} className="flex flex-col gap-4">
+          {invite && <input type="hidden" name="invite" value={invite.token} />}
+          <div className="grid gap-1.5">
+            <Label htmlFor="code">Code</Label>
+            <Input
+              id="code"
+              name="code"
+              autoComplete="one-time-code"
+              autoCapitalize="none"
+              spellCheck={false}
+              maxLength={40}
+              required
+              autoFocus
+            />
+          </div>
+          <Button type="submit" variant="primary" size="lg" disabled={pending} className="w-full">
+            Sign in
+          </Button>
+        </form>
       )}
     </>
   );

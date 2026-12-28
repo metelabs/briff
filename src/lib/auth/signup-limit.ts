@@ -15,6 +15,12 @@ export const AUTH_LIMITS = {
   "/change-email": 3,
   "/change-password": 10,
   "/reset-password": 10,
+  "/two-factor/verify-totp": 30,
+  "/two-factor/verify-backup-code": 10,
+  "/two-factor/enable": 10,
+  "/two-factor/disable": 10,
+  "/two-factor/generate-backup-codes": 10,
+  "/two-factor/get-totp-uri": 10,
 } as const satisfies Record<string, number>;
 
 /** Sign-ins per IP *and* account per hour. Not per account alone: that would let anyone lock it. */
