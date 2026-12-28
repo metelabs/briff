@@ -1,5 +1,49 @@
 # Changelog
 
+## [0.17.0](https://github.com/metelabs/briff/compare/0.16.0...0.17.0) (2026-12-28)
+
+
+### Features
+
+* **alerts:** copy a fix as a prompt for a coding agent ([#109](https://github.com/metelabs/briff/issues/109)) ([eba3788](https://github.com/metelabs/briff/commit/eba3788d4fa77e6c66a57d43f488e7b69195048c))
+* **auth:** offer two-factor sign-in with an authenticator app ([#115](https://github.com/metelabs/briff/issues/115)) ([29cf2e9](https://github.com/metelabs/briff/commit/29cf2e9fe11de27f0ef98934ba4353f86543b7d2))
+* **auth:** remind accounts to verify before their emails stop ([#113](https://github.com/metelabs/briff/issues/113)) ([3835f2c](https://github.com/metelabs/briff/commit/3835f2c3aa4b250d7998ef6e18bdf3ac8281de4c))
+* **auth:** sign in and up with GitHub ([#101](https://github.com/metelabs/briff/issues/101)) ([6c1fb0f](https://github.com/metelabs/briff/commit/6c1fb0fa4e7312d557794a8f5c266ef681c8a627))
+* **billing:** find subscriptions whose webhooks never arrived ([#114](https://github.com/metelabs/briff/issues/114)) ([e3f4b24](https://github.com/metelabs/briff/commit/e3f4b246e3b076147b90049d252c9c08f5173b8c))
+* **billing:** report refunds, close deleted orgs, require a verified email ([#96](https://github.com/metelabs/briff/issues/96)) ([c2c3d89](https://github.com/metelabs/briff/commit/c2c3d8952156b07302c6fe622f8a92572d692e31))
+* **email:** confirm delivery addresses and unsubscribe from the bulletin ([#86](https://github.com/metelabs/briff/issues/86)) ([43ccb26](https://github.com/metelabs/briff/commit/43ccb263de61a8919bc4fc3376e8c18266553b28))
+* **email:** retry a member's failed mail on its own ([#91](https://github.com/metelabs/briff/issues/91)) ([78420dc](https://github.com/metelabs/briff/commit/78420dcfb3a4e9c6e19914d008af0571ad5df4c4))
+* **integrations:** encrypt stored Slack and webhook addresses ([#106](https://github.com/metelabs/briff/issues/106)) ([a2980c2](https://github.com/metelabs/briff/commit/a2980c23e68fa3f1100c6dfc6ad9ba2dda33362a))
+* **landing:** say who Briff is for, and correct the announcement drafts ([#98](https://github.com/metelabs/briff/issues/98)) ([3566156](https://github.com/metelabs/briff/commit/356615627475189839b62b17856a03c727ca3d13))
+* **mcp:** let coding agents read the open alerts ([#120](https://github.com/metelabs/briff/issues/120)) ([4360f45](https://github.com/metelabs/briff/commit/4360f4540e94328dfcb0e359e686a8bbab36854f))
+* **members:** require a verified email to invite on the hosted service ([#108](https://github.com/metelabs/briff/issues/108)) ([ae4ca57](https://github.com/metelabs/briff/commit/ae4ca574560e58af972916349b26afd3d69dcf29))
+* **pipeline:** send a short edition in a week with nothing to report ([#112](https://github.com/metelabs/briff/issues/112)) ([5eb2f42](https://github.com/metelabs/briff/commit/5eb2f4297a058da911b29a431a349af61cb33cf8))
+* **pipeline:** write the first bulletin right after the first scan ([#104](https://github.com/metelabs/briff/issues/104)) ([d2023e1](https://github.com/metelabs/briff/commit/d2023e1002a51df44017da1153ee4e1fdb1705d1))
+* **pipeline:** write the weekly bulletin when the model is not available ([#97](https://github.com/metelabs/briff/issues/97)) ([119cce6](https://github.com/metelabs/briff/commit/119cce600f176500023ede9aa3195307cc88b9dc))
+* **scan:** notice repos that are no longer scanned ([#93](https://github.com/metelabs/briff/issues/93)) ([d74f1a7](https://github.com/metelabs/briff/commit/d74f1a7af5d0e83cd772ec610ba7d4f498990cf1))
+* **scan:** report files the scanner could not read ([#117](https://github.com/metelabs/briff/issues/117)) ([de52298](https://github.com/metelabs/briff/commit/de5229831b0341d2b65782aafe562bd9badd430c))
+* **security:** check versions right after an upload and every four hours ([#77](https://github.com/metelabs/briff/issues/77)) ([5998e95](https://github.com/metelabs/briff/commit/5998e95f7658b7411fdff296813999e4d25d0fe5))
+* **security:** let pages run only the scripts they were sent with ([#100](https://github.com/metelabs/briff/issues/100)) ([562ed9b](https://github.com/metelabs/briff/commit/562ed9ba3e319e5894c39cb3baa2c7ffcd63408c))
+* **security:** mark advisories known to be exploited and email them the same day ([#111](https://github.com/metelabs/briff/issues/111)) ([c36ba67](https://github.com/metelabs/briff/commit/c36ba67a58600ee9118f24ef9d8ccfb0890a8aa1))
+* **security:** tell members when a fixed advisory comes back ([#110](https://github.com/metelabs/briff/issues/110)) ([9ae4d85](https://github.com/metelabs/briff/commit/9ae4d850be7fca614e95e4176c151ecc63b9b6d6))
+* **security:** treat malicious releases as critical and isolate org failures ([#94](https://github.com/metelabs/briff/issues/94)) ([e0539fe](https://github.com/metelabs/briff/commit/e0539fe86dce364c7b871c96abcd9d99955ada4f))
+* **worker:** run jobs that wait for the model beside the others ([#107](https://github.com/metelabs/briff/issues/107)) ([b98adaf](https://github.com/metelabs/briff/commit/b98adaf8f9df1c19e928f3398285520c820f2103))
+
+
+### Bug Fixes
+
+* **auth:** resolve the client address behind Cloudflare and tighten request limits ([#72](https://github.com/metelabs/briff/issues/72)) ([8ead38d](https://github.com/metelabs/briff/commit/8ead38d17b12af84404ae7868e5d989a6b072c00))
+* **billing:** keep payment details with the owner who pays ([#119](https://github.com/metelabs/briff/issues/119)) ([ad71d96](https://github.com/metelabs/briff/commit/ad71d96e6869d0e0eb7fa002619d96e2198bca2f))
+* **deps:** update vulnerable dependencies and pin CI actions ([#81](https://github.com/metelabs/briff/issues/81)) ([55ee299](https://github.com/metelabs/briff/commit/55ee299ca791cb3709ebad56c7ac251c431f0175))
+* **email:** send the first scan's summary to Alerts ([#116](https://github.com/metelabs/briff/issues/116)) ([f4c8c32](https://github.com/metelabs/briff/commit/f4c8c320b871056cc8885cde95832d67c6662228))
+* **github:** link an installation only for a user who controls it ([#73](https://github.com/metelabs/briff/issues/73)) ([72d54a8](https://github.com/metelabs/briff/commit/72d54a80aaf5b22c76faae09fff957ee2f2171e2))
+* **github:** parse each connected repo in its own limited thread ([#75](https://github.com/metelabs/briff/issues/75)) ([2209f5e](https://github.com/metelabs/briff/commit/2209f5e8c69af350d75a548a18f75e94c2eb42c8))
+* **pipeline:** keep third-party release text from steering actions and triage ([#83](https://github.com/metelabs/briff/issues/83)) ([37bd6f7](https://github.com/metelabs/briff/commit/37bd6f78f54acdf002d9008f34c77e2ce54e4b0a))
+* repair the auth route and the production build ([#76](https://github.com/metelabs/briff/issues/76)) ([c956b29](https://github.com/metelabs/briff/commit/c956b2904cb3658b339614cdbb677c7c0b79d7d5))
+* **security:** notify the old address of an email change, quote package names in commands ([#102](https://github.com/metelabs/briff/issues/102)) ([246641e](https://github.com/metelabs/briff/commit/246641ed6fcc671e7f8471b8a5709641d590f969))
+* **sources:** share package lookups fairly between orgs ([#92](https://github.com/metelabs/briff/issues/92)) ([81f0a9f](https://github.com/metelabs/briff/commit/81f0a9fab5a80fc393d591dbf886f783bff43392))
+* **sources:** stop sending Claude and Dokploy news to every org ([#103](https://github.com/metelabs/briff/issues/103)) ([7024527](https://github.com/metelabs/briff/commit/7024527e962327e745ffb3ba961d42cd23702cfe))
+
 ## [0.16.0](https://github.com/metelabs/briff/compare/0.15.1...0.16.0) (2026-11-16)
 
 
