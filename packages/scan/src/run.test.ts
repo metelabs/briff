@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -235,6 +235,16 @@ describe("briff-scan run", () => {
       for (const repo of ["a", "b"]) {
         await mkdir(path.join(dir, repo, ".git"), { recursive: true });
         await writeFile(path.join(dir, repo, ".nvmrc"), "22");
+      }
+      // Links are not followed: one to a lockfile or out of the repo may hide packages.
+      for (const [target, name, complete] of [
+        ["../a/.nvmrc", "yarn.lock", undefined],
+        ["../a", "shared", undefined],
+        [".", "self", true],
+      ] as const) {
+        await symlink(target, path.join(dir, "b", name));
+        expect(await completeOf(), name).toEqual({ a: true, b: complete });
+        await rm(path.join(dir, "b", name));
       }
       await mkdir(locked);
       expect(await completeOf()).toEqual({ a: true, b: true });

@@ -2,7 +2,7 @@ import { MAX_DEPTH, SKIP_DIRS } from "./dirs";
 import { parseHexLock } from "./hex-lock";
 import { parseSwiftResolved } from "./swift-resolved";
 import type { Dirent } from "node:fs";
-import { lstat, readdir, readFile, stat } from "node:fs/promises";
+import { lstat, readdir, readFile, realpath, stat } from "node:fs/promises";
 import path from "node:path";
 
 import { mergeActionMetadata, parseActions } from "./actions";
@@ -156,6 +156,21 @@ async function gitMarker(dir: string): Promise<GitMarker> {
   }
 }
 
+/** Whether a link, which the walk never follows, may lead to packages it does not see otherwise. */
+async function linksPackages(dir: string, entry: Dirent, owner: string): Promise<boolean> {
+  if (!entry.isSymbolicLink() || entry.name.startsWith(".") || SKIP_DIRS.has(entry.name))
+    return false;
+  if (holdsPackages(entry.name)) return true;
+  try {
+    const target = await realpath(path.join(dir, entry.name));
+    if (!(await stat(target)).isDirectory()) return false;
+    return path.relative(await realpath(owner), target).split(path.sep)[0] === "..";
+  } catch {
+    // A dangling link leads nowhere.
+    return false;
+  }
+}
+
 /** Directories per repo below the depth limit whose names are looked at, so the limit still bounds the walk. */
 export const MAX_BELOW = 2_000;
 
@@ -189,7 +204,8 @@ export async function discoverRepos(
       options.onUnreadableDir?.(dir);
       return;
     }
-    if (entries.some((e) => e.isFile() && holdsPackages(e.name))) return options.onUnread?.(dir);
+    if (entries.some((e) => (e.isFile() || e.isSymbolicLink()) && holdsPackages(e.name)))
+      return options.onUnread?.(dir);
     for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub), owner);
   };
 
@@ -237,6 +253,8 @@ export async function discoverRepos(
       }
     }
     for (const entry of entries) {
+      if (options.onUnread && (await linksPackages(dir, entry, currentRepo ?? root)))
+        options.onUnread(dir);
       if (!entry.isFile()) continue;
       if (UNREAD_LOCKFILE.test(entry.name)) options.onUnread?.(dir);
       const lockKind = lockfileKind(entry.name);
