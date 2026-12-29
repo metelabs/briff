@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.2](https://github.com/metelabs/briff/compare/0.17.1...0.17.2) (2026-12-29)
+
+
+### Bug Fixes
+
+* **auth:** show the two-factor QR code as an image ([#123](https://github.com/metelabs/briff/issues/123)) ([e58066b](https://github.com/metelabs/briff/commit/e58066bfc164ffa472cfd10ec91cb6992be45541))
+
 ## [0.17.1](https://github.com/metelabs/briff/compare/0.17.0...0.17.1) (2026-12-29)
 
 
