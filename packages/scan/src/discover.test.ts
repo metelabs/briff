@@ -4,7 +4,13 @@ import path from "node:path";
 
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { discoverRepos, mergeDependencies, readLockfile, readRuntimeFile } from "./discover";
+import {
+  discoverRepos,
+  MAX_BELOW,
+  mergeDependencies,
+  readLockfile,
+  readRuntimeFile,
+} from "./discover";
 import { mergeRuntimes } from "./runtimes";
 
 describe("discoverRepos", () => {
@@ -74,6 +80,24 @@ describe("discoverRepos", () => {
     const php = repos.find((r) => r.name === "phpsite")!;
     expect(php.lockfiles).toEqual([]);
     expect(php.runtimeFiles.map((f) => f.kind)).toEqual(["composer-json"]);
+  });
+});
+
+describe("discoverRepos below the depth limit", () => {
+  it("looks into a bounded number of directories and says when it stopped", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "briff-below-"));
+    const tooDeep: string[] = [];
+    const look = () => discoverRepos(root, { maxDepth: 0, onUnread: (dir) => tooDeep.push(dir) });
+    try {
+      for (let i = 0; i < MAX_BELOW; i++) await mkdir(path.join(root, `d${i}`));
+      await look();
+      expect(tooDeep).toEqual([]);
+      await mkdir(path.join(root, "one-more"));
+      await look();
+      expect(tooDeep).toHaveLength(1);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 });
 

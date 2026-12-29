@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -215,8 +215,104 @@ describe("briff-scan run", () => {
       const partial = await cli(["--token", "brf_x"], {}, dir);
       expect(partial.code).toBe(0);
       expect(partial.requests[0].body.repos).toMatchObject([{ skippedFiles: 1 }]);
+      expect(partial.requests[0].body.repos).not.toMatchObject([{ complete: true }]);
       expect(JSON.stringify(partial.requests[0].body)).not.toContain("package-lock.json");
       expect(partial.err[1]).toContain("1 file could not be read, so Briff may miss advisories");
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("calls a repo complete only when everything it looks for was read", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-complete-"));
+    const locked = path.join(dir, "b", "apps");
+    const completeOf = async (...argv: string[]) => {
+      const { requests } = await cli(["--token", "brf_x", "--all-repos", ...argv], {}, dir);
+      const repos = requests[0].body.repos as { name: string; complete?: boolean }[];
+      return Object.fromEntries(repos.map((r) => [r.name, r.complete]));
+    };
+    try {
+      for (const repo of ["a", "b"]) {
+        await mkdir(path.join(dir, repo, ".git"), { recursive: true });
+        await writeFile(path.join(dir, repo, ".nvmrc"), "22");
+      }
+      await mkdir(path.join(dir, "b", ".hidden"));
+      const low = path.join(dir, "b", "1/2/3/4/5/6/7");
+      await mkdir(low, { recursive: true });
+      await symlink(path.join(dir, "a"), path.join(low, "shared"));
+      expect(await completeOf()).toEqual({ a: true, b: undefined });
+      await rm(path.join(low, "shared"));
+      // Links are not followed: one to a lockfile or out of the repo may hide packages.
+      for (const [target, name, complete] of [
+        ["../a/.nvmrc", "yarn.lock", undefined],
+        ["../a", "shared", undefined],
+        [".", "self", true],
+        [".hidden", "app", undefined],
+      ] as const) {
+        await symlink(target, path.join(dir, "b", name));
+        expect(await completeOf(), name).toEqual({ a: true, b: complete });
+        await rm(path.join(dir, "b", name));
+      }
+      await mkdir(locked);
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      // A lockfile below the limit is left out, whatever the limit is.
+      const lock = JSON.stringify({
+        lockfileVersion: 3,
+        packages: { "node_modules/x": { version: "1.0.0" } },
+      });
+      const deep = path.join(dir, "a", "1/2/3/4/5/6/7");
+      await mkdir(deep, { recursive: true });
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      await writeFile(path.join(deep, "package-lock.json"), lock);
+      expect(await completeOf()).toEqual({ a: undefined, b: true });
+      expect(await completeOf("--max-depth", "7")).toEqual({ a: true, b: true });
+      await rename(path.join(deep, "package-lock.json"), path.join(deep, "package.json"));
+      expect(await completeOf()).toEqual({ a: undefined, b: true });
+      // Another repo down there is not part of this one.
+      await mkdir(path.join(deep, ".git"));
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      // Readable, but in no format the parser knows; or a version it may not have worked out.
+      for (const [file, text] of [
+        ["package-lock.json", "{}"],
+        ["yarn.lock", "something else"],
+        ["bun.lock", "{}"],
+        ["package.json", '{ "dependencies": { "x": "1.0.0" } }'],
+        ["composer.json", '{ "require": { "a/b": "^1.0" } }'],
+        ["pom.xml", "<project></project>"],
+        ["requirements.txt", "django==5.0.0\n-r base.txt\n"],
+      ]) {
+        await writeFile(path.join(dir, "b", file), text);
+        expect(await completeOf(), file).toEqual({ a: true, b: undefined });
+        await rm(path.join(dir, "b", file));
+      }
+      // Root lists every directory whatever its mode.
+      if (process.getuid?.() !== 0) {
+        await chmod(locked, 0o000);
+        expect(await completeOf()).toEqual({ a: true, b: undefined });
+      }
+    } finally {
+      await chmod(locked, 0o755);
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("reads a repo as deep with --all-repos as on its own", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-depth-"));
+    const repo = path.join(dir, "group", "shop");
+    const deep = path.join(repo, "1/2/3/4/5/6");
+    try {
+      await mkdir(path.join(repo, ".git"), { recursive: true });
+      await mkdir(path.join(deep, "7"), { recursive: true });
+      await writeFile(path.join(deep, ".nvmrc"), "22");
+      await writeFile(path.join(deep, "7", ".nvmrc"), "20");
+      const runtimes = async (argv: string[], cwd: string) => {
+        const { requests } = await cli(["--token", "brf_x", ...argv], {}, cwd);
+        return (requests[0].body.repos as { runtimes: { version: string }[] }[])[0].runtimes.map(
+          (r) => r.version
+        );
+      };
+      expect(await runtimes([], repo)).toEqual(["22"]);
+      expect(await runtimes(["--all-repos"], dir)).toEqual(["22"]);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

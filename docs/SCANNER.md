@@ -146,7 +146,7 @@ instance's URL):
 
 <!-- prettier-ignore -->
 ```yaml
-# Briff scan (briff-scan 0.2.1, pinned to @0)
+# Briff scan (briff-scan 0.2.2, pinned to @0)
 name: briff
 on:
   push: { branches: [main] }
@@ -203,7 +203,7 @@ npx briff-scan@0 --dry-run --json              # the exact payload as JSON
 | `--all-repos`         |                 | off: the root is one repo                            |
 | `--include-worktrees` |                 | off (only with `--all-repos`)                        |
 | `--exclude <name>`    |                 | none; repeatable or comma-separated (0.1.1+)         |
-| `--max-depth <n>`     |                 | 6                                                    |
+| `--max-depth <n>`     |                 | 6 levels below each repo                             |
 | `--chunk <n>`         |                 | 10 repos per upload (only with `--all-repos`)        |
 | `--dry-run`, `--json` |                 | off                                                  |
 
@@ -220,6 +220,22 @@ A lockfile or runtime file that cannot be read is reported on stderr (`skip <fil
 the upload carries how many there were (`skippedFiles`, never their names). The Repos page then says
 "1 file could not be read" for the repo, and scan-check emails its members once. A repo with nothing
 else to read is not uploaded; the others are, and the exit code is 1.
+
+When everything was read, the repo is sent with `complete: true` (0.2.2 and later). Only then does a
+package that is no longer listed count as removed, which resolves its alerts. It is left out when:
+
+- a file or directory could not be read;
+- the repo has a lockfile or manifest other than `package-lock.json` (version 2 and 3),
+  `pnpm-lock.yaml`, `yarn.lock` and `composer.lock`, or one of these has an entry the scanner skips (a
+  git or path source, an unknown format): the scanner still reports what it finds, but a missing
+  package is not proof (`packages/scan/src/understood.ts`);
+- a lockfile lists no package at all, or a symbolic link stands for a package file or leads out of the
+  repo or into a directory the scanner skips (links are not followed);
+- a `package.json` or `composer.json` declares packages and no lockfile covers them (one next to it, or
+  for a workspace the one above that lists it), or there is a `bun.lock`, `bun.lockb` or `deno.lock`,
+  which the scanner does not read;
+- a lockfile or one of these manifests lies deeper than `--max-depth`, or the repo has more than 2000
+  directories below it.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.

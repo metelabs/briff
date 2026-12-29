@@ -80,14 +80,14 @@ export function stillAffected(
 
 /**
  * Which of a repo's alerts the upload resolves or reopens. An open alert resolves only
- * when the previous upload had its package (so the alert was about this package and not
- * another one the same OSV record covers) and the new upload carries the package's
- * ecosystem at all (an empty or partial upload, e.g. a lockfile that failed to parse,
- * says nothing about it), and the OSV record covers no other package
- * (`coversOnlyOwnPackage`). A package that is gone resolves only from a snapshot known to
- * be complete (`completeSnapshot`, the GitHub App): in a briff-scan upload a lockfile that
- * failed to parse looks the same as a removal. A resolved alert reopens when an affected
- * install is back.
+ * when the new upload carries the package's ecosystem at all (an empty or partial upload,
+ * e.g. a lockfile that failed to parse, says nothing about it) and the OSV record covers no
+ * other package (`coversOnlyOwnPackage`: the alert was about this one). A package that is
+ * gone resolves only from a snapshot known to be complete (`completeSnapshot`: the GitHub App,
+ * or a briff-scan upload that says so), as a lockfile that failed to parse looks the same as a
+ * removal; it may have gone in an earlier upload that could not tell. From any other snapshot
+ * the previous upload must have had the package too. A resolved alert reopens when an
+ * affected install is back.
  */
 export function planAlertResolution(
   alerts: readonly ResolvableAlert[],
@@ -108,8 +108,7 @@ export function planAlertResolution(
       const stillInstalled = installed.some((d) => d.packageId === alert.packageId);
       if (
         !affected &&
-        (stillInstalled || completeSnapshot) &&
-        previousPackageIds.has(alert.packageId) &&
+        (completeSnapshot || (stillInstalled && previousPackageIds.has(alert.packageId))) &&
         (authoritative || ecosystems.has(alert.ecosystem)) &&
         coversOnlyOwnPackage(alert)
       )

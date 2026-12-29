@@ -47,7 +47,7 @@ Options:
   --exclude <name>      Skip the repo with this name, exactly as Briff would get it
                         (the path under --root with --all-repos, else --repo-name);
                         repeatable, or comma-separated: --exclude a,b
-  --max-depth <n>       How deep to look for files (default 6)
+  --max-depth <n>       How deep to look for files, from each repo (default 6)
   --chunk <n>           With --all-repos: repos per upload (default 10)
   --dry-run             Print what would be sent; send nothing
   --json                Machine-readable output on stdout

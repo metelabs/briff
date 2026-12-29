@@ -61,7 +61,7 @@ describe("planAlertResolution", () => {
     });
   });
 
-  it("resolves a removed package only from a complete snapshot (a briff-scan lockfile can fail to parse)", () => {
+  it("resolves a removed package only from a complete snapshot (a lockfile can fail to parse)", () => {
     expect(planAlertResolution([alert()], before, false, [other]).resolve).toEqual([]);
     expect(
       planAlertResolution([alert()], before, false, [other, dep({ version: "4.17.21" })]).resolve
@@ -85,12 +85,11 @@ describe("planAlertResolution", () => {
     });
   });
 
-  it("does not resolve an alert whose package the repo did not have before", () => {
-    // Another package of the same OSV record raised it; this upload cannot judge it.
-    expect(planAlertResolution([alert()], new Set(), true, [other])).toEqual({
-      resolve: [],
-      reopen: [],
-    });
+  it("resolves a package that went in an earlier upload once a complete snapshot confirms it", () => {
+    expect(planAlertResolution([alert()], new Set(), true, [other]).resolve).toEqual(["a1"]);
+    expect(planAlertResolution([alert()], new Set(), false, [other]).resolve).toEqual([]);
+    const fixed = dep({ version: "4.17.21" });
+    expect(planAlertResolution([alert()], new Set(), false, [fixed]).resolve).toEqual([]);
   });
 
   it("never resolves an advisory whose OSV record covers several packages", () => {

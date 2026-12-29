@@ -71,6 +71,12 @@ many were resolved this week, and the **Resolved** section lists each of them (p
 advisory, when and which scan resolved it), with a "new since last visit" label on the ones you
 have not seen yet. Older resolutions of the last 30 days are folded under **Earlier**.
 
+Removing the package resolves its alerts too, once a scan has read every file it looks for. With
+`briff-scan` that takes version 0.2.2 or later; `npx briff-scan@0` always runs the newest.
+It works for repos whose packages come from npm, pnpm, Yarn or Composer lockfiles. With other lockfiles
+`briff-scan` cannot be sure that a missing package is gone, so there these alerts stay open; the GitHub
+App has no such limit.
+
 If a later scan finds an affected version again, for example after a rollback, the alert is open again
 and is emailed like a new one, marked "back after a fix". It stays quiet when you were already emailed
 about it in the last 7 days.

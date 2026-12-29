@@ -220,7 +220,7 @@ describe.skipIf(!url)("alerts resolve on a newer scan", () => {
     expect(sent.filter((m) => m.to === email)).toHaveLength(before);
   });
 
-  it("resolves a removed package only from a complete snapshot (GitHub App), not a briff-scan upload", async () => {
+  it("resolves a removed package only from a complete snapshot (the GitHub App, or briff-scan saying so)", async () => {
     expect((await alertOf(orgId)).resolvedAt).toBeNull();
     const removed: ScanBody = {
       ...upload("4.17.20"),
@@ -231,7 +231,18 @@ describe.skipIf(!url)("alerts resolve on a newer scan", () => {
     };
     const [cli] = await ingestScan(db, orgId, removed);
     expect(cli.alertsResolved).toBe(0);
+    // Gone since that upload; one that could not read a file still proves nothing.
+    const saying = (over: { skippedFiles?: number }): ScanBody => ({
+      ...removed,
+      repos: removed.repos.map((r) => ({ ...r, complete: true, ...over })),
+    });
+    const [partial] = await ingestScan(db, orgId, saying({ skippedFiles: 1 }));
+    expect(partial.alertsResolved).toBe(0);
+    const [complete] = await ingestScan(db, orgId, saying({}));
+    expect(complete.alertsResolved).toBe(1);
+    expect((await alertOf(orgId)).resolvedBy).toBe("briff_scan");
     await ingestScan(db, orgId, upload("4.17.20"));
+    expect((await alertOf(orgId)).resolvedAt).toBeNull();
     const [app] = await ingestScan(db, orgId, removed, new Date(), { completeSnapshots: true });
     expect(app.alertsResolved).toBe(1);
     expect((await alertOf(orgId)).resolvedBy).toBe("github_app");

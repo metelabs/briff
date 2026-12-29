@@ -162,7 +162,7 @@ export async function ingestScan(
     /**
      * Every upload of an existing repo is a complete read (the GitHub App never replaces a
      * snapshot with a partial one). Only then may a package that is gone resolve an alert;
-     * briff-scan uploads carry no such guarantee (a lockfile can fail to parse).
+     * a briff-scan upload says it per repo (`complete`), as a lockfile can fail to parse.
      */
     completeSnapshots?: boolean;
   } = {}
@@ -209,7 +209,8 @@ export async function ingestScan(
         scanIssue: unreadableFiles(repo.skippedFiles),
         packageIds,
         now,
-        completeSnapshots: options.completeSnapshots ?? false,
+        completeSnapshots:
+          options.completeSnapshots ?? (repo.complete === true && !repo.skippedFiles),
         resolvedBy: options.completeSnapshots ? "github_app" : "briff_scan",
       });
     });

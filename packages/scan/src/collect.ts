@@ -6,6 +6,7 @@ import {
   discoverRepos,
   lockfileKind,
   mergeDependencies,
+  readDisk,
   readLockfile,
   readRuntimeFile,
   type DiscoveredLockfile,
@@ -15,6 +16,7 @@ import {
 import { isScannedPath } from "./files";
 import { mergeRuntimes, runtimeFileKind } from "./runtimes";
 import type { DetectedRuntime, LockedDependency } from "./types";
+import { isUnderstood, lacksLockfile } from "./understood";
 
 /** One repo of the POST /api/scan body. */
 export interface ScanRepoPayload {
@@ -25,6 +27,11 @@ export interface ScanRepoPayload {
   runtimes: DetectedRuntime[];
   /** Files that could not be read; absent when all were. Their names stay on this machine. */
   skippedFiles?: number;
+  /**
+   * Everything the scanner looks for was read and understood, so a package that is not listed
+   * is gone. Absent otherwise, and from scanners before 0.2.2.
+   */
+  complete?: true;
 }
 
 export type CollectMode =
@@ -43,7 +50,8 @@ async function readGroup(
   root: string,
   onSkip: (message: string) => void,
   read?: ReadText,
-  manifestPaths: readonly string[] = [...group.runtimeFiles, ...group.lockfiles].map((f) => f.path)
+  manifestPaths: readonly string[] = [...group.runtimeFiles, ...group.lockfiles].map((f) => f.path),
+  onDoubt?: () => void
 ): Promise<ScanRepoPayload | null> {
   let skippedFiles = 0;
   const warn = (message: string) => {
@@ -58,25 +66,26 @@ async function readGroup(
       groupedRead.add(lockfile.kind);
     }
     try {
-      lists.push(
-        await readLockfile(
-          lockfile,
-          read,
-          lockfile.kind === "maven" || lockfile.kind === "nuget"
-            ? [
-                ...group.lockfiles.map((f) => f.path),
-                ...manifestPaths.filter(
-                  (f) =>
-                    path.basename(f) ===
-                      (lockfile.kind === "maven" ? "pom.xml" : "Directory.Packages.props") &&
-                    !path.relative(path.dirname(f), group.absPath).split(path.sep).includes("..")
-                ),
-              ]
-            : manifestPaths,
-          group.absPath,
-          warn
-        )
+      const rows = await readLockfile(
+        lockfile,
+        read,
+        lockfile.kind === "maven" || lockfile.kind === "nuget"
+          ? [
+              ...group.lockfiles.map((f) => f.path),
+              ...manifestPaths.filter(
+                (f) =>
+                  path.basename(f) ===
+                    (lockfile.kind === "maven" ? "pom.xml" : "Directory.Packages.props") &&
+                  !path.relative(path.dirname(f), group.absPath).split(path.sep).includes("..")
+              ),
+            ]
+          : manifestPaths,
+        group.absPath,
+        warn
       );
+      lists.push(rows);
+      if (onDoubt && !isUnderstood(lockfile.kind, await (read ?? readDisk)(lockfile.path)))
+        onDoubt();
     } catch (err) {
       warn(`skip ${path.relative(root, lockfile.path)}: ${(err as Error).message}`);
     }
@@ -85,6 +94,7 @@ async function readGroup(
   for (const file of group.runtimeFiles) {
     try {
       runtimeLists.push(await readRuntimeFile(file, group.absPath, read));
+      if (onDoubt && (await lacksLockfile(file.path, group.lockfiles, read ?? readDisk))) onDoubt();
     } catch (err) {
       warn(`skip ${path.relative(root, file.path)}: ${(err as Error).message}`);
     }
@@ -124,9 +134,14 @@ export async function collectRepos(
     skip(mode.repoName);
     return [];
   }
+  const unseen: string[] = [];
   const discovered = await discoverRepos(root, {
+    onUnreadableDir: (dir) => unseen.push(dir),
+    onUnread: (dir) => unseen.push(dir),
     includeWorktrees: mode.kind === "single" || mode.includeWorktrees,
     maxDepth: options.maxDepth,
+    // As deep as a scan of that repo alone, or the two would not agree on what is there.
+    depthPerRepo: mode.kind === "all",
   });
   const groups: FileGroup[] =
     mode.kind === "single"
@@ -154,14 +169,20 @@ export async function collectRepos(
   const manifestPaths = discovered.flatMap((r) =>
     [...r.runtimeFiles, ...r.lockfiles].map((f) => f.path)
   );
+  const inside = (dir: string, parent: string) =>
+    !path.relative(parent, dir).split(path.sep).includes("..");
   for (const group of groups) {
     let skipped = 0;
+    let doubt = unseen.some((dir) => inside(dir, group.absPath));
     const onSkip = (message: string) => {
       skipped++;
       options.warn(message);
     };
-    const payload = await readGroup(group, root, onSkip, undefined, manifestPaths);
-    if (payload) payloads.push(payload);
+    const payload = await readGroup(group, root, onSkip, undefined, manifestPaths, () => {
+      doubt = true;
+    });
+    const complete = skipped === 0 && !doubt;
+    if (payload) payloads.push({ ...payload, ...(complete && { complete }) });
     else if (skipped > 0) options.onUnreadable?.(group.name, skipped);
   }
   return payloads;
