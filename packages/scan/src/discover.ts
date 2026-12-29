@@ -101,6 +101,8 @@ export { SKIP_DIRS };
 export interface DiscoverOptions {
   maxDepth?: number;
   includeWorktrees?: boolean;
+  /** Count `maxDepth` from each git repo found, not from the root they share. */
+  depthPerRepo?: boolean;
   /** A directory that is there but could not be listed. */
   onUnreadableDir?: (dir: string) => void;
 }
@@ -149,10 +151,11 @@ export async function discoverRepos(
   const maxDepth = options.maxDepth ?? MAX_DEPTH;
   const repos = new Map<string, DiscoveredRepo>();
 
-  const visit = async (dir: string, depth: number, repoRoot: string | null): Promise<void> => {
+  const visit = async (dir: string, level: number, repoRoot: string | null): Promise<void> => {
     const marker = await gitMarker(dir);
     if (marker === "worktree" && !options.includeWorktrees) return;
     const currentRepo = marker ? dir : repoRoot;
+    const depth = marker && options.depthPerRepo ? 0 : level;
 
     let entries;
     try {

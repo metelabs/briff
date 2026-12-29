@@ -251,6 +251,28 @@ describe("briff-scan run", () => {
     }
   });
 
+  it("reads a repo as deep with --all-repos as on its own", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-depth-"));
+    const repo = path.join(dir, "group", "shop");
+    const deep = path.join(repo, "1/2/3/4/5/6");
+    try {
+      await mkdir(path.join(repo, ".git"), { recursive: true });
+      await mkdir(path.join(deep, "7"), { recursive: true });
+      await writeFile(path.join(deep, ".nvmrc"), "22");
+      await writeFile(path.join(deep, "7", ".nvmrc"), "20");
+      const runtimes = async (argv: string[], cwd: string) => {
+        const { requests } = await cli(["--token", "brf_x", ...argv], {}, cwd);
+        return (requests[0].body.repos as { runtimes: { version: string }[] }[])[0].runtimes.map(
+          (r) => r.version
+        );
+      };
+      expect(await runtimes([], repo)).toEqual(["22"]);
+      expect(await runtimes(["--all-repos"], dir)).toEqual(["22"]);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   it("exits 2 with a hint on a usage error and 1 when the upload fails", async () => {
     const usage = await cli([], {}, site);
     expect(usage.code).toBe(2);

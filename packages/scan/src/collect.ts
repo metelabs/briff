@@ -134,6 +134,8 @@ export async function collectRepos(
     onUnreadableDir: (dir) => unreadableDirs.push(dir),
     includeWorktrees: mode.kind === "single" || mode.includeWorktrees,
     maxDepth: options.maxDepth,
+    // As deep as a scan of that repo alone, or the two would not agree on what is there.
+    depthPerRepo: mode.kind === "all",
   });
   const groups: FileGroup[] =
     mode.kind === "single"

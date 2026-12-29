@@ -203,7 +203,7 @@ npx briff-scan@0 --dry-run --json              # the exact payload as JSON
 | `--all-repos`         |                 | off: the root is one repo                            |
 | `--include-worktrees` |                 | off (only with `--all-repos`)                        |
 | `--exclude <name>`    |                 | none; repeatable or comma-separated (0.1.1+)         |
-| `--max-depth <n>`     |                 | 6                                                    |
+| `--max-depth <n>`     |                 | 6 levels below each repo                             |
 | `--chunk <n>`         |                 | 10 repos per upload (only with `--all-repos`)        |
 | `--dry-run`, `--json` |                 | off                                                  |
 
