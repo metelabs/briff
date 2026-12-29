@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/metelabs/briff/compare/0.18.0...0.19.0) (2026-12-29)
+
+
+### Features
+
+* **fix:** show briff-fix in the docs and settings ([#127](https://github.com/metelabs/briff/issues/127)) ([fa96eed](https://github.com/metelabs/briff/commit/fa96eed3641cf988f58c074d6d507087ddec5609))
+
 ## [0.18.0](https://github.com/metelabs/briff/compare/0.17.2...0.18.0) (2026-12-29)
 
 
