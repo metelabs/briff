@@ -239,10 +239,14 @@ describe("briff-scan run", () => {
       await mkdir(locked);
       expect(await completeOf()).toEqual({ a: true, b: true });
       // A lockfile below the limit is left out, whatever the limit is.
+      const lock = JSON.stringify({
+        lockfileVersion: 3,
+        packages: { "node_modules/x": { version: "1.0.0" } },
+      });
       const deep = path.join(dir, "a", "1/2/3/4/5/6/7");
       await mkdir(deep, { recursive: true });
       expect(await completeOf()).toEqual({ a: true, b: true });
-      await writeFile(path.join(deep, "go.mod"), "module x\nrequire example.com/y v1.0.0\n");
+      await writeFile(path.join(deep, "package-lock.json"), lock);
       expect(await completeOf()).toEqual({ a: undefined, b: true });
       expect(await completeOf("--max-depth", "7")).toEqual({ a: true, b: true });
       // Another repo down there is not part of this one.

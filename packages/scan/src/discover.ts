@@ -52,7 +52,7 @@ export type LockfileKind =
 /** Reads a file's text; the CLI reads the disk, the GitHub App reads fetched blobs. */
 export type ReadText = (filePath: string) => Promise<string>;
 
-const readDisk: ReadText = (filePath) => readFile(filePath, "utf8");
+export const readDisk: ReadText = (filePath) => readFile(filePath, "utf8");
 
 export const LOCKFILES: Readonly<Record<string, LockfileKind>> = {
   "package-lock.json": "npm",

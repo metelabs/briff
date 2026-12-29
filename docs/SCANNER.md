@@ -224,13 +224,12 @@ else to read is not uploaded; the others are, and the exit code is 1.
 When everything was read, the repo is sent with `complete: true` (0.2.2 and later). Only then does a
 package that is no longer listed count as removed, which resolves its alerts. It is left out when:
 
-- a file or directory could not be read, or a lockfile listed no package (it may have a format the
-  scanner does not know);
-- a lockfile lies deeper than `--max-depth`;
-- the repo has Maven, Gradle or NuGet files or a `requirements.txt`: none of them is a sure list of
-  everything installed (a version the scanner cannot work out, a `-r` include, a URL), so a missing
-  package is not proof;
-- the repo has more than 2000 directories below `--max-depth` to check for lockfiles.
+- a file or directory could not be read;
+- the repo has a lockfile or manifest other than `package-lock.json` (version 2 and 3),
+  `pnpm-lock.yaml`, `yarn.lock` and `composer.lock`, or one of these has an entry the scanner skips (a
+  git or path source, an unknown format): the scanner still reports what it finds, but a missing
+  package is not proof (`packages/scan/src/understood.ts`);
+- a lockfile lies deeper than `--max-depth`, or the repo has more than 2000 directories below it.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.

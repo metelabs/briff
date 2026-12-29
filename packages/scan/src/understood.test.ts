@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+
+import { isUnderstood } from "./understood";
+
+const npm = (packages: object, lockfileVersion = 3) =>
+  JSON.stringify({ lockfileVersion, packages: { "": {}, ...packages } });
+const a = { "node_modules/a": { version: "1.0.0" } };
+const yarn = (...entries: string[]) => ["# yarn lockfile v1", "", ...entries].join("\n");
+const entry = (header: string, version: string) => `${header}:\n  version ${version}\n`;
+
+describe("isUnderstood", () => {
+  it("accepts lockfiles whose every entry is a release", () => {
+    const link = { "node_modules/app": { link: true }, app: {} };
+    expect(isUnderstood("npm", npm({ ...a, ...link }))).toBe(true);
+    expect(
+      isUnderstood("pnpm", "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n  '@b/c@2.0.0': {}\n")
+    ).toBe(true);
+    expect(
+      isUnderstood(
+        "yarn",
+        yarn(entry('"@b/c@^1.0.0", "@b/c@^1.2.0"', '"1.2.3"'), entry("a@^1", '"1.0.0"'))
+      )
+    ).toBe(true);
+    const berry = [
+      "__metadata:\n  version: 8\n",
+      '"a@npm:^1.0.0":\n  version: 1.0.0\n  resolution: "a@npm:1.0.0"\n',
+      '"app@workspace:.":\n  version: 0.0.0-use.local\n',
+    ];
+    expect(isUnderstood("yarn", berry.join("\n"))).toBe(true);
+    expect(
+      isUnderstood(
+        "composer",
+        JSON.stringify({ packages: [{ name: "a/b", version: "v1.0.0" }], "packages-dev": [] })
+      )
+    ).toBe(true);
+  });
+
+  it("refuses a lockfile with an entry the parser skips", () => {
+    expect(isUnderstood("npm", npm({ ...a, "node_modules/b": {} }))).toBe(false);
+    expect(isUnderstood("npm", npm({ ...a, "node_modules/b": { version: "file:../b" } }))).toBe(
+      false
+    );
+    expect(
+      isUnderstood(
+        "pnpm",
+        "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n  b@https://x.example/b.tgz: {}\n"
+      )
+    ).toBe(false);
+    expect(isUnderstood("yarn", yarn(entry("a@^1", '"1.0.0"'), entry("b@^1", "= 2")))).toBe(false);
+    expect(isUnderstood("yarn", yarn(entry("a@^1", '"1.0.0"'), 'b@^1\n  version "2.0.0"\n'))).toBe(
+      false
+    );
+    expect(
+      isUnderstood(
+        "composer",
+        JSON.stringify({ packages: [{ name: "a/b", version: "dev-main" }], "packages-dev": [] })
+      )
+    ).toBe(false);
+  });
+
+  it("refuses unknown formats, broken files and lists that are not complete", () => {
+    expect(isUnderstood("npm", "{}")).toBe(false);
+    expect(isUnderstood("npm", npm(a, 4))).toBe(false);
+    expect(isUnderstood("npm", "{ broken")).toBe(false);
+    expect(isUnderstood("pnpm", "packages:\n  a@1.0.0: {}\n")).toBe(false);
+    expect(isUnderstood("yarn", "something else")).toBe(false);
+    expect(isUnderstood("composer", "{}")).toBe(false);
+    // Before Go 1.17 go.mod leaves out modules that are in the build.
+    expect(isUnderstood("gomod", "module x\ngo 1.16\nrequire example.com/y v1.0.0\n")).toBe(false);
+    expect(isUnderstood("requirements", "django==5.0.0\n")).toBe(false);
+  });
+});

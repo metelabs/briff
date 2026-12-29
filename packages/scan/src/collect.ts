@@ -6,6 +6,7 @@ import {
   discoverRepos,
   lockfileKind,
   mergeDependencies,
+  readDisk,
   readLockfile,
   readRuntimeFile,
   type DiscoveredLockfile,
@@ -15,6 +16,7 @@ import {
 import { isScannedPath } from "./files";
 import { mergeRuntimes, runtimeFileKind } from "./runtimes";
 import type { DetectedRuntime, LockedDependency } from "./types";
+import { isUnderstood } from "./understood";
 
 /** One repo of the POST /api/scan body. */
 export interface ScanRepoPayload {
@@ -35,18 +37,6 @@ export interface ScanRepoPayload {
 export type CollectMode =
   { kind: "single"; repoName: string } | { kind: "all"; includeWorktrees: boolean };
 
-/**
- * Whether a file that listed no package leaves the read in doubt. A lockfile may have a format
- * the parser does not know. Files that are no full list never prove a removal: Maven and NuGet
- * manifests can name a package without a version the scanner can work out, and a requirements
- * file can include others, name a URL or leave out what its packages pull in.
- */
-function inDoubt(lockfile: DiscoveredLockfile, rows: number): boolean {
-  if (["maven", "nuget", "requirements"].includes(lockfile.kind)) return true;
-  if (rows > 0 || lockfile.kind === "actions") return false;
-  return !["mix.exs", "Package.swift", "pubspec.yaml"].includes(path.basename(lockfile.path));
-}
-
 interface FileGroup {
   name: string;
   /** Runtime sources are relative to this directory. */
@@ -61,7 +51,7 @@ async function readGroup(
   onSkip: (message: string) => void,
   read?: ReadText,
   manifestPaths: readonly string[] = [...group.runtimeFiles, ...group.lockfiles].map((f) => f.path),
-  onDoubt: () => void = () => {}
+  onDoubt?: () => void
 ): Promise<ScanRepoPayload | null> {
   let skippedFiles = 0;
   const warn = (message: string) => {
@@ -94,7 +84,8 @@ async function readGroup(
         warn
       );
       lists.push(rows);
-      if (inDoubt(lockfile, rows.length)) onDoubt();
+      if (onDoubt && !isUnderstood(lockfile.kind, await (read ?? readDisk)(lockfile.path)))
+        onDoubt();
     } catch (err) {
       warn(`skip ${path.relative(root, lockfile.path)}: ${(err as Error).message}`);
     }
