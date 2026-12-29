@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.17.1](https://github.com/metelabs/briff/compare/0.17.0...0.17.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **security:** read every OSV record and CISA's list from any server ([#121](https://github.com/metelabs/briff/issues/121)) ([19fb694](https://github.com/metelabs/briff/commit/19fb694312ce609b0aa22b9e99a806534f9a1818))
+
 ## [0.17.0](https://github.com/metelabs/briff/compare/0.16.0...0.17.0) (2026-12-28)
 
 
