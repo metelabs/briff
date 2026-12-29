@@ -256,6 +256,9 @@ describe("briff-scan run", () => {
       for (const [file, text] of [
         ["package-lock.json", "{}"],
         ["yarn.lock", "something else"],
+        ["bun.lock", "{}"],
+        ["package.json", '{ "dependencies": { "x": "1.0.0" } }'],
+        ["composer.json", '{ "require": { "a/b": "^1.0" } }'],
         ["pom.xml", "<project></project>"],
         ["requirements.txt", "django==5.0.0\n-r base.txt\n"],
       ]) {

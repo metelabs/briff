@@ -87,7 +87,7 @@ describe("discoverRepos below the depth limit", () => {
   it("looks into a bounded number of directories and says when it stopped", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "briff-below-"));
     const tooDeep: string[] = [];
-    const look = () => discoverRepos(root, { maxDepth: 0, onTooDeep: (dir) => tooDeep.push(dir) });
+    const look = () => discoverRepos(root, { maxDepth: 0, onUnread: (dir) => tooDeep.push(dir) });
     try {
       for (let i = 0; i < MAX_BELOW; i++) await mkdir(path.join(root, `d${i}`));
       await look();

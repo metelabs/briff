@@ -229,6 +229,8 @@ package that is no longer listed count as removed, which resolves its alerts. It
   `pnpm-lock.yaml`, `yarn.lock` and `composer.lock`, or one of these has an entry the scanner skips (a
   git or path source, an unknown format): the scanner still reports what it finds, but a missing
   package is not proof (`packages/scan/src/understood.ts`);
+- a `package.json` or `composer.json` declares packages and no lockfile next to it or above it covers
+  them, or there is a `bun.lock`, `bun.lockb` or `deno.lock`, which the scanner does not read;
 - a lockfile lies deeper than `--max-depth`, or the repo has more than 2000 directories below it.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's

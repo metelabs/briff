@@ -16,7 +16,7 @@ import {
 import { isScannedPath } from "./files";
 import { mergeRuntimes, runtimeFileKind } from "./runtimes";
 import type { DetectedRuntime, LockedDependency } from "./types";
-import { isUnderstood } from "./understood";
+import { isUnderstood, lacksLockfile } from "./understood";
 
 /** One repo of the POST /api/scan body. */
 export interface ScanRepoPayload {
@@ -94,6 +94,8 @@ async function readGroup(
   for (const file of group.runtimeFiles) {
     try {
       runtimeLists.push(await readRuntimeFile(file, group.absPath, read));
+      if (onDoubt && lacksLockfile(file.path, await (read ?? readDisk)(file.path), group.lockfiles))
+        onDoubt();
     } catch (err) {
       warn(`skip ${path.relative(root, file.path)}: ${(err as Error).message}`);
     }
@@ -136,7 +138,7 @@ export async function collectRepos(
   const unseen: string[] = [];
   const discovered = await discoverRepos(root, {
     onUnreadableDir: (dir) => unseen.push(dir),
-    onTooDeep: (dir) => unseen.push(dir),
+    onUnread: (dir) => unseen.push(dir),
     includeWorktrees: mode.kind === "single" || mode.includeWorktrees,
     maxDepth: options.maxDepth,
     // As deep as a scan of that repo alone, or the two would not agree on what is there.

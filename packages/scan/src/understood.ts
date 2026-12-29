@@ -1,3 +1,6 @@
+import path from "node:path";
+
+import { composerDeclared } from "./composer-lock";
 import type { LockfileKind } from "./discover";
 import { isNonRegistryVersion } from "./package-name";
 import { parsePnpmPackageKey } from "./pnpm-lock";
@@ -87,5 +90,41 @@ export function isUnderstood(kind: LockfileKind, content: string): boolean {
     return CHECKS[kind]?.(content) ?? false;
   } catch {
     return false;
+  }
+}
+
+const MANIFEST_LOCKS: Readonly<Record<string, readonly LockfileKind[]>> = {
+  "package.json": ["npm", "pnpm", "yarn"],
+  "composer.json": ["composer"],
+};
+
+/**
+ * Whether a manifest declares packages while no lockfile next to it or above it says which are
+ * installed (it was deleted, is not committed or has a format the scanner does not read).
+ */
+export function lacksLockfile(
+  manifest: string,
+  content: string,
+  lockfiles: readonly { kind: LockfileKind; path: string }[]
+): boolean {
+  const kinds = MANIFEST_LOCKS[path.basename(manifest)];
+  if (!kinds) return false;
+  const covered = lockfiles.some(
+    (lock) =>
+      kinds.includes(lock.kind) &&
+      !path.relative(path.dirname(lock.path), manifest).split(path.sep).includes("..")
+  );
+  if (covered) return false;
+  if (path.basename(manifest) === "composer.json") {
+    const { require, requireDev } = composerDeclared(content);
+    return require.length + requireDev.length > 0;
+  }
+  try {
+    const json = table(JSON.parse(content));
+    return ["dependencies", "devDependencies", "optionalDependencies"].some(
+      (section) => Object.keys(table(json[section])).length > 0
+    );
+  } catch {
+    return true;
   }
 }

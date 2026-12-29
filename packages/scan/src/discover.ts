@@ -97,6 +97,9 @@ export function lockfileKind(fileName: string): LockfileKind | null {
   );
 }
 
+/** Lockfiles of the npm ecosystem the scanner has no parser for. */
+const UNREAD_LOCKFILE = /^(?:bun\.lockb?|deno\.lock)$/;
+
 export { SKIP_DIRS };
 
 export interface DiscoverOptions {
@@ -107,10 +110,10 @@ export interface DiscoverOptions {
   /** A directory that is there but could not be listed. */
   onUnreadableDir?: (dir: string) => void;
   /**
-   * A directory below `maxDepth` that holds a lockfile, which is not read, or that was not
-   * looked into because there were too many (MAX_BELOW).
+   * A directory with a lockfile that is not read, for its format or for lying below `maxDepth`,
+   * or one that was not looked into because there were too many (MAX_BELOW).
    */
-  onTooDeep?: (dir: string) => void;
+  onUnread?: (dir: string) => void;
 }
 
 export interface DiscoveredLockfile {
@@ -170,7 +173,7 @@ export async function discoverRepos(
   const lookBelow = async (dir: string, owner: string): Promise<void> => {
     const seen = (below.get(owner) ?? 0) + 1;
     below.set(owner, seen);
-    if (seen > MAX_BELOW) return options.onTooDeep?.(dir);
+    if (seen > MAX_BELOW) return options.onUnread?.(dir);
     if (options.depthPerRepo && (await gitMarker(dir))) return;
     let entries;
     try {
@@ -179,8 +182,8 @@ export async function discoverRepos(
       options.onUnreadableDir?.(dir);
       return;
     }
-    if (entries.some((entry) => entry.isFile() && lockfileKind(entry.name)))
-      return options.onTooDeep?.(dir);
+    if (entries.some((e) => e.isFile() && (lockfileKind(e.name) || UNREAD_LOCKFILE.test(e.name))))
+      return options.onUnread?.(dir);
     for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub), owner);
   };
 
@@ -229,6 +232,7 @@ export async function discoverRepos(
     }
     for (const entry of entries) {
       if (!entry.isFile()) continue;
+      if (UNREAD_LOCKFILE.test(entry.name)) options.onUnread?.(dir);
       const lockKind = lockfileKind(entry.name);
       if (lockKind) repoFor().lockfiles.push({ kind: lockKind, path: path.join(dir, entry.name) });
       const runtimeKind = runtimeFileKind(entry.name);
@@ -238,7 +242,7 @@ export async function discoverRepos(
     }
 
     if (depth >= maxDepth) {
-      if (options.onTooDeep)
+      if (options.onUnread)
         for (const sub of enterable(entries))
           await lookBelow(path.join(dir, sub), currentRepo ?? root);
       return;
