@@ -25,7 +25,7 @@ export const handlers: Record<JobType, JobHandler> = {
   "refresh-runtime-lifecycle": refreshRuntimeLifecycle,
   // Fetched here and not in the scan, which reads the stored catalogue; an org's own scan skips it.
   "security-scan": async (ctx) => {
-    if (securityScanScope(ctx.payload).orgId === null) await refreshKnownExploited(ctx.db, ctx.log);
+    if (securityScanScope(ctx.payload).orgId === null) await refreshKnownExploited(ctx);
     return securityScan(ctx);
   },
   "base-image-scan": baseImageScan,
