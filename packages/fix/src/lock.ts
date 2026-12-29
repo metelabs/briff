@@ -112,7 +112,10 @@ export interface PeerConflict {
   spec: string;
 }
 
-/** Installed packages next to a version they say they do not work with. */
+/**
+ * Installed packages next to a version they say they do not work with. Without `legacy-peer-deps`
+ * npm sees to this itself; with it, an optional peer is not worth losing a security fix for.
+ */
 export function peerConflicts(lock: Lock): PeerConflict[] {
   return Object.entries(lock.packages).flatMap(([path, entry]) => {
     const folder = folderOf(path);

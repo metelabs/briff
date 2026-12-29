@@ -81,6 +81,19 @@ describe("fixPlan", () => {
     ]);
   });
 
+  it("names a version none of the advisories affects, also when one came back later", () => {
+    const again: [string, string | null][] = [
+      ["1.0.0", "1.2.0"],
+      ["1.3.0", "1.4.0"],
+    ];
+    const other = row("left", ["1.0.0"], [["0", "1.3.1"]], { osvId: "GHSA-2" });
+    expect(plan(row("left", ["1.0.0"], again), other).fixes[0].target).toBe("1.4.0");
+
+    const never = plan(row("left", ["1.0.0"], [again[0], ["1.3.0", null]]), other);
+    expect(never.fixes).toEqual([]);
+    expect(never.manual[0].advisories).toHaveLength(2);
+  });
+
   it("puts what is used in attacks first and leaves reviewed backlog and other ecosystems out", () => {
     const { fixes, otherPackages } = plan(
       row("a", ["1.0.0"], [["0", "1.0.1"]], { severity: "CRITICAL" }),

@@ -1,7 +1,13 @@
 import { isReviewedBacklog, type ReviewableAlert } from "@/pipeline/alert-review";
 import { lineFixes, releaseLine } from "@/pipeline/fixes";
 import { isExploited, severityLabel, severityRank } from "@/security/plan";
-import { affectedInstalls, fixedVersionFor, isMalware, type OsvRange } from "@/sources/osv";
+import {
+  affectedInstalls,
+  fixedVersionFor,
+  isAffected,
+  isMalware,
+  type OsvRange,
+} from "@/sources/osv";
 import {
   NPM_NAME,
   type FixPlan,
@@ -30,6 +36,31 @@ interface Found {
   advisory: PlanAdvisory;
   /** The version that closes it for this install, on whatever line. */
   fix: string | null;
+  /** The version that closes it for another installed version; null when that one has no fix. */
+  fixFor: (version: string) => string | null;
+  affects: (version: string) => boolean;
+}
+
+/**
+ * The version on the installed line that closes all of `fixable`. An advisory can affect a line
+ * again after its first fix, so the highest fix is checked against every one of them.
+ */
+function cleanTarget(repo: string, installed: string, fixable: readonly Found[]): string | null {
+  const line = releaseLine(semver.valid(installed) ?? installed);
+  let target =
+    lineFixes(
+      null,
+      fixable.map(({ fix }) => ({ repo, installed, fix }))
+    )?.[0].version ?? null;
+  for (;;) {
+    const version = target;
+    const open = version && fixable.find((f) => f.affects(version));
+    if (!version || !open) return version;
+    const next = open.fixFor(version);
+    // Only upwards on the same line, so this ends.
+    if (!next || releaseLine(next) !== line || !semver.gt(next, version)) return null;
+    target = next;
+  }
 }
 
 interface Install {
@@ -84,6 +115,8 @@ export function fixPlan(repo: string, watched: boolean, rows: readonly FixPlanRo
           exploited: isExploited(advisory),
         },
         fix: fixedVersionFor(ranges, installed),
+        fixFor: (version) => fixedVersionFor(ranges, version),
+        affects: (version) => isAffected(ranges, version),
       });
       installs.set(key, entry);
     }
@@ -95,11 +128,7 @@ export function fixPlan(repo: string, watched: boolean, rows: readonly FixPlanRo
     const line = releaseLine(semver.valid(installed) ?? installed);
     const onLine = (f: Found) => f.fix !== null && releaseLine(f.fix) === line;
     const fixable = malware ? [] : [...found.values()].filter(onLine);
-    const target =
-      lineFixes(
-        null,
-        fixable.map(({ fix }) => ({ repo, installed, fix }))
-      )?.[0].version ?? null;
+    const target = cleanTarget(repo, installed, fixable);
     // An advisory fixed only on a higher line stays open after the update, and is listed as such.
     const left = target ? [...found.values()].filter((f) => !onLine(f)) : [...found.values()];
     const sorted = (list: Found[]) =>
