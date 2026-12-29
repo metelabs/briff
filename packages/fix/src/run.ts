@@ -182,17 +182,12 @@ export async function run(
   }
 
   const body = `${text()}\n\n${markerOf(keys)}`;
-  const current =
-    open && last
-      ? await github.blobs(
-          last.tree.sha,
-          files.map((f) => f.path)
-        )
-      : null;
+  const current = open && last ? await github.changedFiles(last) : null;
   const same =
     current !== null &&
-    // Fewer files than before is a change too.
     JSON.stringify(markedKeys(open?.body)) === JSON.stringify(keys) &&
+    // A file the default branch has caught up with must leave the pull request too.
+    current.size === files.length &&
     files.every((f) => current.get(f.path) === blobSha(f.text));
   if (!same) {
     const commit = await github.createCommit(

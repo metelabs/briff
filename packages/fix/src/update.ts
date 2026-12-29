@@ -177,9 +177,10 @@ async function updatePackage(
     if ((direct.get(key)?.line ?? line) !== line) return { kind: "major", name };
   }
   // npm does not enforce these with `legacy-peer-deps`, and package families rely on them.
-  const known = new Set(peerConflicts(before).map((c) => `${c.name}\0${c.peer}`));
-  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.name}\0${c.peer}`));
-  if (conflict) return { kind: "peer", ...conflict };
+  const known = new Set(peerConflicts(before).map((c) => `${c.path}\0${c.peer}`));
+  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.path}\0${c.peer}`));
+  if (conflict)
+    return { kind: "peer", name: conflict.name, peer: conflict.peer, spec: conflict.spec };
   return null;
 }
 

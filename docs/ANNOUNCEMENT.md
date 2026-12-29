@@ -169,16 +169,14 @@ Paste these when the question comes up; each is one paragraph.
 ```
 Keep them; Briff does a different job. Dependabot and Renovate open pull requests repo by repo,
 for packages and also for Docker images and version files. They are the better tool when
-someone looks at every repo. Briff is for the view across them: it has no write access to your
-repos, reads the lockfiles and runtime files of all of them, and sends one email a week with the repos
+someone looks at every repo. Briff is for the view across them: it never touches your repos,
+reads the lockfiles and runtime files of all of them, and sends one email a week with the repos
 each item affects and the one step to take, plus a same-day email for critical and high
 advisories. It also says things a pull request does not: that a runtime reaches end of life in
 N days, that a floating tag already points to the fix and only needs a rebuild, or that a
 vendor announced a security release before the advisory exists (the PHP2Shell replay shows an
 email 28 minutes after php.net's advance notice). Fix commands stay on the release line you
-run, so it never tells you to jump a major to silence an alert. If you want the pull request too,
-briff-fix is a GitHub Action that runs in your own CI and opens one per repo, for npm security
-fixes only.
+run, so it never tells you to jump a major to silence an alert.
 ```
 
 Sources for the comparison, read again before posting:

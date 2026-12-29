@@ -104,6 +104,8 @@ export function lineOf(version: string): string {
 }
 
 export interface PeerConflict {
+  /** Where the package that asks is installed. */
+  path: string;
   /** The package that asks, and what it asks for. */
   name: string;
   peer: string;
@@ -120,7 +122,7 @@ export function peerConflicts(lock: Lock): PeerConflict[] {
       const at = resolveFrom(lock, path, peer);
       const version = at ? lock.packages[at].version : undefined;
       return version && semver.validRange(spec) && !semver.satisfies(version, spec)
-        ? [{ name: entry.name ?? folder, peer, spec }]
+        ? [{ path, name: entry.name ?? folder, peer, spec }]
         : [];
     });
   });

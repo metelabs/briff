@@ -63,9 +63,10 @@ const NONE_SHA = "0".repeat(40);
 /** GitHub's side in memory; `writes` lists every call that changed something. */
 function fakeGitHub() {
   const refs = new Map<string, string>();
-  const commits = new Map<string, { message: string; tree: { sha: string } }>([
-    ["base", { message: "base", tree: { sha: "T0" } }],
-  ]);
+  const commits = new Map<
+    string,
+    { message: string; tree: { sha: string }; parents: { sha: string }[] }
+  >([["base", { message: "base", tree: { sha: "T0" }, parents: [] }]]);
   const trees = new Map<string, Map<string, string>>([["T0", new Map()]]);
   const pulls: FakePull[] = [];
   const writes: string[] = [];
@@ -108,12 +109,18 @@ function fakeGitHub() {
     }
     if (path === "/git/commits") {
       const sha = `C${commits.size}`;
-      commits.set(sha, { message: body.message, tree: { sha: body.tree } });
+      commits.set(sha, {
+        message: body.message,
+        tree: { sha: body.tree },
+        parents: body.parents.map((sha: string) => ({ sha })),
+      });
       return json({ sha });
     }
     if (path.startsWith("/git/commits/")) return json(commits.get(tail));
     if (path.startsWith("/git/trees/"))
-      return json({ tree: [...(trees.get(tail) ?? [])].map(([p, sha]) => ({ path: p, sha })) });
+      return json({
+        tree: [...(trees.get(tail) ?? [])].map(([p, sha]) => ({ path: p, type: "blob", sha })),
+      });
     if (path === "/pulls" && method === "GET")
       return json(pulls.filter((p) => p.state === url.searchParams.get("state")));
     if (path === "/pulls") {
@@ -166,7 +173,7 @@ describe("run", () => {
   it("leaves a branch with someone's commit alone", async () => {
     const gh = fakeGitHub();
     await gh.go();
-    gh.commits.set("human", { message: "make the build pass", tree: { sha: "T1" } });
+    gh.commits.set("human", { message: "make the build pass", tree: { sha: "T1" }, parents: [] });
     gh.refs.set(BRANCH, "human");
     expect((await gh.go(NONE)).message).toContain("#1 has a commit that is not from briff-fix");
     expect(gh.writes).toEqual([]);
@@ -205,6 +212,21 @@ describe("run", () => {
     expect(res.message).toBe("Opened #2 with 1 update.");
     expect(asked).toEqual(["right"]);
     expect(gh.pulls[1].body).toContain("its pull request was closed without merging");
+  });
+
+  it("rebuilds the branch when the default branch already has one of its files", async () => {
+    const gh = fakeGitHub();
+    const pinned = { "package.json": '{"dependencies":{"@acme/left":"2.0.0"}}' };
+    const lock = (version: string) =>
+      lockWith(version).replace('"^2.0.0"', version === "2.0.0" ? '"2.0.0"' : '"2.1.0"');
+    const both = workspace("", { ...pinned, "package-lock.json": lock("2.0.0") });
+    both.npmUpdate = async () => both.write("package-lock.json", lockWith("2.1.0"));
+    await gh.go(PLAN, both);
+    gh.commits.set("base2", { message: "raise it", tree: { sha: "T0" }, parents: [] });
+    // Only the lockfile is left to change, and it ends up the same as before.
+    const one = { ...workspace(), head: "base2" };
+    expect((await gh.go(PLAN, one)).message).toBe("Updated #1.");
+    expect(gh.commits.get(gh.refs.get(BRANCH) ?? "")?.parents).toEqual([{ sha: "base2" }]);
   });
 
   it("never overwrites a commit pushed while it was working", async () => {

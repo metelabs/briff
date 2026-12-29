@@ -2305,13 +2305,21 @@ var GitHub = class {
   commit(sha) {
     return this.call("GET", `/git/commits/${sha}`);
   }
-  /** The blob ids of some files in a commit's tree. */
-  async blobs(tree, paths) {
+  /** The files a commit changed against its parent, with their new blob ids. */
+  async changedFiles(commit) {
+    const parent = await this.commit(commit.parents[0].sha);
+    const [before, after] = await Promise.all([
+      this.blobs(parent.tree.sha),
+      this.blobs(commit.tree.sha)
+    ]);
+    return new Map([...after].filter(([path2, sha]) => before.get(path2) !== sha));
+  }
+  async blobs(tree) {
     const all = await this.call(
       "GET",
       `/git/trees/${tree}?recursive=1`
     );
-    return new Map(all.tree.flatMap((t) => paths.includes(t.path) ? [[t.path, t.sha]] : []));
+    return new Map(all.tree.flatMap((t) => t.type === "blob" ? [[t.path, t.sha]] : []));
   }
   pulls(state, branch, base) {
     const query = new URLSearchParams({
@@ -2556,7 +2564,7 @@ function peerConflicts(lock) {
       if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
       const at = resolveFrom(lock, path2, peer);
       const version2 = at ? lock.packages[at].version : void 0;
-      return version2 && import_semver2.default.validRange(spec) && !import_semver2.default.satisfies(version2, spec) ? [{ name: entry.name ?? folder, peer, spec }] : [];
+      return version2 && import_semver2.default.validRange(spec) && !import_semver2.default.satisfies(version2, spec) ? [{ path: path2, name: entry.name ?? folder, peer, spec }] : [];
     });
   });
 }
@@ -2779,9 +2787,10 @@ async function updatePackage(project, fixes) {
   for (const [key, { name, line }] of directLines(lock)) {
     if ((direct.get(key)?.line ?? line) !== line) return { kind: "major", name };
   }
-  const known = new Set(peerConflicts(before).map((c) => `${c.name}\0${c.peer}`));
-  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.name}\0${c.peer}`));
-  if (conflict) return { kind: "peer", ...conflict };
+  const known = new Set(peerConflicts(before).map((c) => `${c.path}\0${c.peer}`));
+  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.path}\0${c.peer}`));
+  if (conflict)
+    return { kind: "peer", name: conflict.name, peer: conflict.peer, spec: conflict.spec };
   return null;
 }
 function byVersion(a, b) {
@@ -2945,12 +2954,9 @@ async function run(plan, workspace, github, options, now = Date.now) {
   const body = `${text()}
 
 ${markerOf(keys)}`;
-  const current = open && last ? await github.blobs(
-    last.tree.sha,
-    files.map((f) => f.path)
-  ) : null;
-  const same = current !== null && // Fewer files than before is a change too.
-  JSON.stringify(markedKeys(open?.body)) === JSON.stringify(keys) && files.every((f) => current.get(f.path) === blobSha(f.text));
+  const current = open && last ? await github.changedFiles(last) : null;
+  const same = current !== null && JSON.stringify(markedKeys(open?.body)) === JSON.stringify(keys) && // A file the default branch has caught up with must leave the pull request too.
+  current.size === files.length && files.every((f) => current.get(f.path) === blobSha(f.text));
   if (!same) {
     const commit = await github.createCommit(
       workspace.head,

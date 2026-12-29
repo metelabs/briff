@@ -444,14 +444,6 @@ export default async function SettingsPage() {
                 <Link href="/docs/getting-started/coding-agents" className="text-brand underline">
                   How it works
                 </Link>
-                . The same token lets briff-fix, a GitHub Action, open{" "}
-                <Link
-                  href="/docs/getting-started/fix-pull-requests"
-                  className="text-brand underline"
-                >
-                  fix pull requests
-                </Link>{" "}
-                in your repo.
               </>
             }
           >

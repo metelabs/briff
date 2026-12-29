@@ -87,13 +87,22 @@ export class GitHub {
     return this.call("GET", `/git/commits/${sha}`);
   }
 
-  /** The blob ids of some files in a commit's tree. */
-  async blobs(tree: string, paths: readonly string[]): Promise<Map<string, string>> {
-    const all = await this.call<{ tree: { path: string; sha: string }[] }>(
+  /** The files a commit changed against its parent, with their new blob ids. */
+  async changedFiles(commit: Commit): Promise<Map<string, string>> {
+    const parent = await this.commit(commit.parents[0].sha);
+    const [before, after] = await Promise.all([
+      this.blobs(parent.tree.sha),
+      this.blobs(commit.tree.sha),
+    ]);
+    return new Map([...after].filter(([path, sha]) => before.get(path) !== sha));
+  }
+
+  private async blobs(tree: string): Promise<Map<string, string>> {
+    const all = await this.call<{ tree: { path: string; type: string; sha: string }[] }>(
       "GET",
       `/git/trees/${tree}?recursive=1`
     );
-    return new Map(all.tree.flatMap((t) => (paths.includes(t.path) ? [[t.path, t.sha]] : [])));
+    return new Map(all.tree.flatMap((t) => (t.type === "blob" ? [[t.path, t.sha]] : [])));
   }
 
   pulls(state: "open" | "closed", branch: string, base: string): Promise<PullRequest[]> {
