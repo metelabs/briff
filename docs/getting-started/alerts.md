@@ -73,6 +73,7 @@ have not seen yet. Older resolutions of the last 30 days are folded under **Earl
 
 Removing the package resolves its alerts too, once a scan has read every file it looks for. With
 `briff-scan` that takes version 0.2.2 or later; `npx briff-scan@0` always runs the newest.
+In a repo with Maven, Gradle or NuGet files `briff-scan` cannot be sure, so there these alerts stay open.
 
 If a later scan finds an affected version again, for example after a rollback, the alert is open again
 and is emailed like a new one, marked "back after a fix". It stays quiet when you were already emailed

@@ -222,8 +222,13 @@ the upload carries how many there were (`skippedFiles`, never their names). The 
 else to read is not uploaded; the others are, and the exit code is 1.
 
 When everything was read, the repo is sent with `complete: true` (0.2.2 and later). Only then does a
-package that is no longer listed count as removed, which resolves its alerts. It is left out when a
-file or directory could not be read, or with a `--max-depth` below 6.
+package that is no longer listed count as removed, which resolves its alerts. It is left out when:
+
+- a file or directory could not be read, or a lockfile listed no package (it may have a format the
+  scanner does not know);
+- a lockfile lies deeper than `--max-depth`;
+- the repo has Maven, Gradle or NuGet files: a package can be declared there without a version the
+  scanner can work out, so a missing one is not proof.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.

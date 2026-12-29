@@ -1,6 +1,7 @@
 import { MAX_DEPTH, SKIP_DIRS } from "./dirs";
 import { parseHexLock } from "./hex-lock";
 import { parseSwiftResolved } from "./swift-resolved";
+import type { Dirent } from "node:fs";
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
 import path from "node:path";
 
@@ -105,6 +106,8 @@ export interface DiscoverOptions {
   depthPerRepo?: boolean;
   /** A directory that is there but could not be listed. */
   onUnreadableDir?: (dir: string) => void;
+  /** The first lockfile found in a directory below `maxDepth`; it is not read. */
+  onTooDeep?: (dir: string) => void;
 }
 
 export interface DiscoveredLockfile {
@@ -140,6 +143,11 @@ async function gitMarker(dir: string): Promise<GitMarker> {
   }
 }
 
+const enterable = (entries: readonly Dirent[]): string[] =>
+  entries
+    .filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name))
+    .map((e) => e.name);
+
 /**
  * Walks `root` for lockfiles and runtime files (version files, manifests,
  * Dockerfiles, compose files) and groups them by the nearest enclosing git repo.
@@ -150,6 +158,21 @@ export async function discoverRepos(
 ): Promise<DiscoveredRepo[]> {
   const maxDepth = options.maxDepth ?? MAX_DEPTH;
   const repos = new Map<string, DiscoveredRepo>();
+
+  // Only names are looked at: whether the limit left out a lockfile of the repo above it.
+  const lookBelow = async (dir: string): Promise<void> => {
+    if (options.depthPerRepo && (await gitMarker(dir))) return;
+    let entries;
+    try {
+      entries = await readdir(dir, { withFileTypes: true });
+    } catch {
+      options.onUnreadableDir?.(dir);
+      return;
+    }
+    if (entries.some((entry) => entry.isFile() && lockfileKind(entry.name)))
+      return options.onTooDeep?.(dir);
+    for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub));
+  };
 
   const visit = async (dir: string, level: number, repoRoot: string | null): Promise<void> => {
     const marker = await gitMarker(dir);
@@ -204,11 +227,13 @@ export async function discoverRepos(
       }
     }
 
-    if (depth >= maxDepth) return;
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.isSymbolicLink()) continue;
-      if (entry.name.startsWith(".") || SKIP_DIRS.has(entry.name)) continue;
-      await visit(path.join(dir, entry.name), depth + 1, currentRepo);
+    if (depth >= maxDepth) {
+      if (options.onTooDeep)
+        for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub));
+      return;
+    }
+    for (const sub of enterable(entries)) {
+      await visit(path.join(dir, sub), depth + 1, currentRepo);
     }
   };
 

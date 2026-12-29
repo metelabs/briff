@@ -105,7 +105,7 @@ describe("collectFromFiles", () => {
       warn: (m) => warnings.push(`app ${m}`),
     });
     // The App decides about completeness itself (truncated trees, blobs over its budget).
-    expect({ ...app, complete: true }).toEqual(cli);
+    expect(app).toEqual({ ...cli, complete: undefined });
     expect(cli.dependencies.length).toBeGreaterThan(3);
     expect(cli.runtimes.map((r) => r.source)).toContain("docker/php/Dockerfile");
     expect(JSON.stringify(cli)).not.toMatch(/node 12|node 14|node 16|"16"/);

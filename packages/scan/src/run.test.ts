@@ -238,8 +238,26 @@ describe("briff-scan run", () => {
       }
       await mkdir(locked);
       expect(await completeOf()).toEqual({ a: true, b: true });
-      // It would miss files a scan of the usual depth reads.
-      expect(await completeOf("--max-depth", "2")).toEqual({ a: undefined, b: undefined });
+      // A lockfile below the limit is left out, whatever the limit is.
+      const deep = path.join(dir, "a", "1/2/3/4/5/6/7");
+      await mkdir(deep, { recursive: true });
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      await writeFile(path.join(deep, "go.mod"), "module x\nrequire example.com/y v1.0.0\n");
+      expect(await completeOf()).toEqual({ a: undefined, b: true });
+      expect(await completeOf("--max-depth", "7")).toEqual({ a: true, b: true });
+      // Another repo down there is not part of this one.
+      await mkdir(path.join(deep, ".git"));
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      // Readable, but in no format the parser knows; or a version it may not have worked out.
+      for (const [file, text] of [
+        ["package-lock.json", "{}"],
+        ["yarn.lock", "something else"],
+        ["pom.xml", "<project></project>"],
+      ]) {
+        await writeFile(path.join(dir, "b", file), text);
+        expect(await completeOf(), file).toEqual({ a: true, b: undefined });
+        await rm(path.join(dir, "b", file));
+      }
       // Root lists every directory whatever its mode.
       if (process.getuid?.() !== 0) {
         await chmod(locked, 0o000);
