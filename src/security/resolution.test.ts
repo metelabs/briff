@@ -111,9 +111,25 @@ describe("planAlertResolution", () => {
     ]);
   });
 
+  it("resolves an advisory of several packages once a complete snapshot has none of them", () => {
+    const covered = [
+      { ecosystem: "npm", name: "lodash" },
+      { ecosystem: "npm", name: "lodash-driver" },
+    ];
+    const driver = dep({ packageId: "p-driver", name: "lodash-driver", version: "1.0.0" });
+    const plan = (complete: boolean, installed: InstalledDependency[]) =>
+      planAlertResolution([alert({ covered })], before, complete, installed).resolve;
+    expect(plan(true, [other])).toEqual(["a1"]);
+    expect(plan(true, [other, driver])).toEqual([]);
+    expect(plan(false, [other])).toEqual([]);
+  });
+
   it("does not resolve while the advisory's packages are not known yet", () => {
     const fixed = [dep({ version: "4.17.21" })];
     expect(planAlertResolution([alert({ covered: null })], before, true, fixed).resolve).toEqual(
+      []
+    );
+    expect(planAlertResolution([alert({ covered: null })], before, true, [other]).resolve).toEqual(
       []
     );
   });

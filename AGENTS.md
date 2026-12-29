@@ -320,7 +320,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   the new upload carries the package's ecosystem, the previous one had the package (not asked of a complete
   snapshot: it may have gone in an upload that could not tell) and the OSV record covers no
   other package (`Advisory.packages`; a multi-package record's stored ranges may be another
-  package's, so those are never resolved on upload; rows stored before it are refetched by
+  package's, so those resolve on upload only when a complete snapshot has none of its packages; rows stored before it are refetched by
   security-scan, 500 per run, also when OSV no longer answers with them; withdrawn ones get `[]`); versions the ranges cannot place keep it open), and an affected version coming back clears it, as does a
   security-scan that OSV says is at risk again (no second email). One that an upload brings back is told like a new
   alert (`kind` new, `deliveredAt` null, `reopenedAt` set; "back after a fix" in the email, its own target batch)
