@@ -325,3 +325,33 @@ describe("queryOsvBatch", () => {
     vi.unstubAllGlobals();
   });
 });
+
+describe("records with a commit-only entry", () => {
+  it("reads the package's own ranges and leaves the entry without a package out", () => {
+    // The shape of EEF-CVE-2026-8468.
+    const record = osvVulnSchema.parse({
+      id: "EEF-CVE-2026-8468",
+      modified: "2026-11-26T17:23:13Z",
+      aliases: ["CVE-2026-8468", "GHSA-468c-vq7p-gh64"],
+      affected: [
+        {
+          package: { ecosystem: "Hex", name: "plug", purl: "pkg:hex/plug" },
+          ranges: [{ type: "SEMVER", events: [{ introduced: "1.19.0" }, { fixed: "1.19.2" }] }],
+        },
+        {
+          ranges: [
+            {
+              type: "GIT",
+              repo: "https://github.com/elixir-plug/plug",
+              events: [{ introduced: "c52b2f3" }, { fixed: "2cb7958" }],
+            },
+          ],
+        },
+      ],
+    });
+    expect(record.affected.map((a) => a.package.name)).toEqual(["plug"]);
+    const fields = toAdvisoryFields(record, "plug", "Hex");
+    expect(isAffected(fields.affected, "1.19.1")).toBe(true);
+    expect(isAffected(fields.affected, "1.19.2")).toBe(false);
+  });
+});

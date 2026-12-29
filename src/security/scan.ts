@@ -1,6 +1,8 @@
 import type { Prisma } from "@/generated/prisma/client";
 import { mapLimit } from "@/lib/concurrency";
 import { withOrg } from "@/lib/db/with-org";
+import { sendOpsAlert } from "@/lib/ops/alerts";
+import { ResponseShapeError } from "@/lib/platforms/fetch-with-retry";
 import { SECURITY_ALERT_REPOS } from "@/lib/streams";
 import { markExploitedAdvisories } from "./known-exploited";
 import { markAlertsDelivered } from "@/lib/delivery-targets/deliver";
@@ -97,6 +99,7 @@ async function storeAdvisories(
   advisoryOf: (osvId: string) => string | undefined;
   merges: Map<string, string>;
   withdrawn: Set<string>;
+  unreadable: string[];
 }> {
   const rowOf = new Map<string, StoredAdvisory>();
   const looked = new Set<string>();
@@ -169,6 +172,7 @@ async function storeAdvisories(
   const fetched: OsvVuln[] = [];
   const withdrawn = new Set<string>();
   const failed = new Set<string>();
+  const unreadable: string[] = [];
   const attempted = new Set<string>();
   let done = 0;
   // A fetched record can point to stored rows nothing else refreshed (a new GO-* naming an
@@ -191,6 +195,7 @@ async function storeAdvisories(
         counts.advisoriesFetched++;
       } catch (err) {
         failed.add(osvId);
+        if (err instanceof ResponseShapeError) unreadable.push(osvId);
         counts.advisoryFetchErrors++;
         log.warn({ err, osvId }, "security: advisory fetch failed");
       }
@@ -279,7 +284,36 @@ async function storeAdvisories(
     const row = rowOf.get(osvId);
     return row ? (merges.get(row.id) ?? row.id) : undefined;
   };
-  return { advisoryOf, merges, withdrawn };
+  return { advisoryOf, merges, withdrawn, unreadable };
+}
+
+/** A record Briff cannot read raises no alert, and no later run changes that: the operator is told. */
+async function reportUnreadable(
+  { db, log, heartbeat }: Pick<JobContext, "db" | "log" | "heartbeat">,
+  ids: readonly string[]
+): Promise<void> {
+  const listed = [...ids].sort();
+  const more = listed.length > 10 ? ` and ${listed.length - 10} more` : "";
+  try {
+    await sendOpsAlert(
+      db,
+      {
+        kind: "failed",
+        jobType: "security-scan:unreadable",
+        at: new Date(),
+        headline: "Security advisories could not be read",
+        summary:
+          "OSV answered with records in a form Briff does not know. Repos these advisories affect get no alert for them until Briff can read them.",
+        error: listed.slice(0, 10).join(", ") + more,
+      },
+      log,
+      new Date(),
+      heartbeat
+    );
+  } catch (err) {
+    if (err instanceof JobLockLostError) throw err;
+    log.error({ err }, "security: ops alert failed");
+  }
 }
 
 /**
@@ -482,7 +516,7 @@ export async function securityScan({
     });
   }
   counts.advisoriesBackfilled = backfill.length;
-  const { advisoryOf, merges, withdrawn } = await storeAdvisories(
+  const { advisoryOf, merges, withdrawn, unreadable } = await storeAdvisories(
     { db, log, heartbeat },
     wanted,
     counts
@@ -781,6 +815,7 @@ export async function securityScan({
     );
   }
   log.info(counts, "security: done");
+  if (unreadable.length > 0) await reportUnreadable({ db, log, heartbeat }, unreadable);
   if (failedOrgs.length > 0)
     throw new Error(`security: ${failedOrgs.length} of ${orgs.length} orgs failed`, {
       cause: failedOrgs[0],

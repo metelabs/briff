@@ -8,6 +8,7 @@ import { withOrg } from "@/lib/db/with-org";
 import { resetEnvCache } from "@/lib/env";
 import { log } from "@/lib/log";
 import type { MailMessage } from "@/lib/email/mailer";
+import { ResponseShapeError } from "@/lib/platforms/fetch-with-retry";
 import type { OsvHit, OsvQuery, OsvVuln } from "@/sources/osv";
 
 // "Re-check now" queues security-scan with { orgId, manual: true }: only that org's repos are
@@ -15,6 +16,7 @@ import type { OsvHit, OsvQuery, OsvVuln } from "@/sources/osv";
 const osv = vi.hoisted(() => ({
   vulns: new Map<string, { pkg: string; fixed: string; vuln: unknown }>(),
   queries: [] as OsvQuery[],
+  unreadable: new Set<string>(),
   /** Runs while OSV "answers": stands in for an upload racing the scan. */
   during: null as null | (() => Promise<void>),
 }));
@@ -39,8 +41,10 @@ vi.mock("@/sources/osv", async (importOriginal) => {
           .map(([id, v]) => ({ id, modified: (v.vuln as OsvVuln).modified }))
       );
     },
-    fetchOsvVuln: async (id: string): Promise<OsvVuln> =>
-      actual.osvVulnSchema.parse(osv.vulns.get(id)?.vuln),
+    fetchOsvVuln: async (id: string): Promise<OsvVuln> => {
+      if (osv.unreadable.has(id)) throw new ResponseShapeError(`osv:vuln:${id}: shape`);
+      return actual.osvVulnSchema.parse(osv.vulns.get(id)?.vuln);
+    },
   };
 });
 vi.mock("@/lib/email/mailer", () => ({
@@ -51,6 +55,15 @@ vi.mock("@/lib/email/mailer", () => ({
     sent.push({ to: msg.to });
     mail.afterSend?.();
     return { status: "sent", messageId: "m" };
+  },
+}));
+
+const alerted = vi.hoisted(() => [] as { jobType: string; error?: string | null }[]);
+vi.mock("@/lib/ops/alerts", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/ops/alerts")>()),
+  sendOpsAlert: async (_db: unknown, alert: { jobType: string; error?: string | null }) => {
+    alerted.push({ jobType: alert.jobType, error: alert.error });
+    return "sent";
   },
 }));
 
@@ -156,6 +169,26 @@ describe.skipIf(!url)("security-scan scoped to one org", () => {
     );
     // Already delivered by the daily run: the re-check sends nothing.
     expect(sent.length).toBe(emailsBefore);
+  });
+
+  it("tells the operator about a record it cannot read", async () => {
+    const [a] = orgs;
+    const id = `EEF-unreadable-${suffix}`;
+    const jobType = "security-scan:unreadable";
+    osv.vulns.set(id, {
+      pkg: pkgName,
+      fixed: "9.0.0",
+      vuln: { id, modified: new Date().toISOString() },
+    });
+    osv.unreadable.add(id);
+    try {
+      const res = await run({ orgId: a.orgId, manual: true });
+      expect(res.counts).toMatchObject({ advisoryFetchErrors: 1, alertsNew: 0 });
+      expect(alerted).toEqual([{ jobType, error: id }]);
+    } finally {
+      osv.vulns.delete(id);
+      osv.unreadable.clear();
+    }
   });
 
   it("leaves a repo uploaded during the run to the next run", async () => {

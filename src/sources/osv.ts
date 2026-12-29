@@ -50,13 +50,17 @@ export const osvVulnSchema = z
       .array(
         z
           .object({
-            package: z.object({ ecosystem: z.string(), name: z.string() }).loose(),
+            package: z.object({ ecosystem: z.string(), name: z.string() }).loose().optional(),
             ranges: z.array(rangeSchema).optional(),
             versions: z.array(z.string()).optional(),
           })
           .loose()
       )
-      .default([]),
+      .default([])
+      // An entry without a package lists commits of the repository only (EEF records).
+      .transform((list) =>
+        list.flatMap(({ package: pkg, ...rest }) => (pkg ? [{ ...rest, package: pkg }] : []))
+      ),
   })
   .loose();
 

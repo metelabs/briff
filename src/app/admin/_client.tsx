@@ -39,9 +39,9 @@ function Status({ state }: { state: AdminState }) {
 export function JobButton({ type, label }: { type: string; label: string }) {
   const [state, action, pending] = useActionState(runJobAction, INITIAL);
   return (
-    <form action={action} className="flex flex-col gap-1">
+    <form action={action} className="flex flex-col items-start gap-1 sm:items-end">
       <input type="hidden" name="type" value={type} />
-      <Button type="submit" variant="secondary" disabled={pending} className="w-full justify-start">
+      <Button type="submit" variant="secondary" disabled={pending}>
         {label}
       </Button>
       <Status state={state} />
@@ -52,8 +52,8 @@ export function JobButton({ type, label }: { type: string; label: string }) {
 export function TestEmailButton() {
   const [state, action, pending] = useActionState(sendTestEmailAction, INITIAL);
   return (
-    <form action={action} className="flex flex-col gap-1">
-      <Button type="submit" variant="secondary" disabled={pending} className="w-full justify-start">
+    <form action={action} className="flex flex-col items-start gap-1">
+      <Button type="submit" variant="secondary" disabled={pending}>
         Send test email
       </Button>
       <Status state={state} />
