@@ -94,8 +94,7 @@ async function readGroup(
   for (const file of group.runtimeFiles) {
     try {
       runtimeLists.push(await readRuntimeFile(file, group.absPath, read));
-      if (onDoubt && lacksLockfile(file.path, await (read ?? readDisk)(file.path), group.lockfiles))
-        onDoubt();
+      if (onDoubt && (await lacksLockfile(file.path, group.lockfiles, read ?? readDisk))) onDoubt();
     } catch (err) {
       warn(`skip ${path.relative(root, file.path)}: ${(err as Error).message}`);
     }

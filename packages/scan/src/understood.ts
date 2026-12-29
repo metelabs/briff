@@ -93,38 +93,65 @@ export function isUnderstood(kind: LockfileKind, content: string): boolean {
   }
 }
 
-const MANIFEST_LOCKS: Readonly<Record<string, readonly LockfileKind[]>> = {
-  "package.json": ["npm", "pnpm", "yarn"],
-  "composer.json": ["composer"],
-};
+const JS_LOCKS: readonly LockfileKind[] = ["npm", "pnpm", "yarn"];
+
+function declaredRanges(manifest: string): [string, unknown][] {
+  const json = table(JSON.parse(manifest));
+  return ["dependencies", "devDependencies", "optionalDependencies"].flatMap((section) =>
+    Object.entries(table(json[section]))
+  );
+}
+
+/** Whether a lockfile above a package.json lists the project in `dir` (relative) as its workspace. */
+function coversWorkspace(
+  kind: LockfileKind,
+  lock: string,
+  dir: string,
+  declared: readonly [string, unknown][]
+): boolean {
+  if (kind === "npm") return dir in table(table(JSON.parse(lock)).packages);
+  if (kind === "pnpm") return dir in table(table(parseYamlLock(lock)).importers);
+  const headers = lock.split(/\r?\n/).filter((line) => /^[^\s#].*:$/.test(line));
+  const specs = new Set(
+    headers.flatMap((line) => line.slice(0, -1).split(/,\s*/)).map((s) => s.replace(/^"|"$/g, ""))
+  );
+  if (headers.includes("__metadata:"))
+    return [...specs].some((spec) => spec.endsWith(`@workspace:${dir}`));
+  // Yarn 1 does not name its workspaces, only what they ask for.
+  return declared.every(([name, range]) => specs.has(`${name}@${String(range)}`));
+}
 
 /**
- * Whether a manifest declares packages while no lockfile next to it or above it says which are
- * installed (it was deleted, is not committed or has a format the scanner does not read).
+ * Whether a manifest declares packages while no lockfile says which are installed: none next to
+ * it, and for a package.json none above it that lists it as a workspace (the lockfile was
+ * deleted, is not committed or has a format the scanner does not read).
  */
-export function lacksLockfile(
+export async function lacksLockfile(
   manifest: string,
-  content: string,
-  lockfiles: readonly { kind: LockfileKind; path: string }[]
-): boolean {
-  const kinds = MANIFEST_LOCKS[path.basename(manifest)];
-  if (!kinds) return false;
-  const covered = lockfiles.some(
-    (lock) =>
-      kinds.includes(lock.kind) &&
-      !path.relative(path.dirname(lock.path), manifest).split(path.sep).includes("..")
-  );
-  if (covered) return false;
-  if (path.basename(manifest) === "composer.json") {
-    const { require, requireDev } = composerDeclared(content);
+  lockfiles: readonly { kind: LockfileKind; path: string }[],
+  read: (file: string) => Promise<string>
+): Promise<boolean> {
+  const dir = path.dirname(manifest);
+  const beside = (kinds: readonly LockfileKind[]) =>
+    lockfiles.some((lock) => kinds.includes(lock.kind) && path.dirname(lock.path) === dir);
+  const file = path.basename(manifest);
+  if (file === "composer.json") {
+    if (beside(["composer"])) return false;
+    const { require, requireDev } = composerDeclared(await read(manifest));
     return require.length + requireDev.length > 0;
   }
+  if (file !== "package.json" || beside(JS_LOCKS)) return false;
   try {
-    const json = table(JSON.parse(content));
-    return ["dependencies", "devDependencies", "optionalDependencies"].some(
-      (section) => Object.keys(table(json[section])).length > 0
-    );
+    const declared = declaredRanges(await read(manifest));
+    if (declared.length === 0) return false;
+    for (const lock of lockfiles) {
+      const relative = path.relative(path.dirname(lock.path), dir).split(path.sep);
+      if (!JS_LOCKS.includes(lock.kind) || relative.includes("..")) continue;
+      if (coversWorkspace(lock.kind, await read(lock.path), relative.join("/"), declared))
+        return false;
+    }
   } catch {
-    return true;
+    // Unreadable: nothing is known about it.
   }
+  return true;
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { isUnderstood } from "./understood";
+import type { LockfileKind } from "./discover";
+import { isUnderstood, lacksLockfile } from "./understood";
 
 const npm = (packages: object, lockfileVersion = 3) =>
   JSON.stringify({ lockfileVersion, packages: { "": {}, ...packages } });
@@ -68,5 +69,37 @@ describe("isUnderstood", () => {
     // Before Go 1.17 go.mod leaves out modules that are in the build.
     expect(isUnderstood("gomod", "module x\ngo 1.16\nrequire example.com/y v1.0.0\n")).toBe(false);
     expect(isUnderstood("requirements", "django==5.0.0\n")).toBe(false);
+  });
+});
+
+describe("lacksLockfile", () => {
+  const manifest = '{ "dependencies": { "a": "^1.0.0" } }';
+  const lacks = (file: string, kind: LockfileKind, lock: string, lockPath: string) => {
+    const files: Record<string, string> = {
+      [file]: file.endsWith("composer.json") ? '{ "require": { "a/b": "^1.0" } }' : manifest,
+      [lockPath]: lock,
+    };
+    return lacksLockfile(file, [{ kind, path: lockPath }], async (f) => files[f]);
+  };
+
+  it("asks a lockfile above a package.json whether it lists that project", async () => {
+    const app = "/r/apps/web/package.json";
+    const cases: [LockfileKind, string, boolean][] = [
+      ["npm", npm({ ...a, "apps/web": {} }), false],
+      ["npm", npm(a), true],
+      ["pnpm", "lockfileVersion: '9.0'\nimporters:\n  apps/web: {}\n", false],
+      ["pnpm", "lockfileVersion: '9.0'\nimporters:\n  .: {}\n", true],
+      ["yarn", yarn(entry("a@^1.0.0, a@^1.2.0", '"1.2.3"')), false],
+      ["yarn", yarn(entry("a@^2.0.0", '"2.0.0"')), true],
+      ["yarn", '__metadata:\n  version: 8\n\n"web@workspace:apps/web":\n  version: 0.0.0\n', false],
+      ["yarn", '__metadata:\n  version: 8\n\n"a@npm:^1.0.0":\n  version: 1.0.0\n', true],
+    ];
+    for (const [kind, lock, expected] of cases)
+      expect(await lacks(app, kind, lock, `/r/${kind}.lock`), `${kind} ${lock}`).toBe(expected);
+  });
+
+  it("needs a composer.lock next to the composer.json", async () => {
+    expect(await lacks("/r/composer.json", "composer", "{}", "/r/composer.lock")).toBe(false);
+    expect(await lacks("/r/api/composer.json", "composer", "{}", "/r/composer.lock")).toBe(true);
   });
 });

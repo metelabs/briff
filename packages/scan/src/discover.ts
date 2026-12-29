@@ -97,6 +97,13 @@ export function lockfileKind(fileName: string): LockfileKind | null {
   );
 }
 
+/** A lockfile, or a manifest whose lockfile may be missing. */
+const holdsPackages = (name: string): boolean =>
+  lockfileKind(name) !== null ||
+  UNREAD_LOCKFILE.test(name) ||
+  name === "package.json" ||
+  name === "composer.json";
+
 /** Lockfiles of the npm ecosystem the scanner has no parser for. */
 const UNREAD_LOCKFILE = /^(?:bun\.lockb?|deno\.lock)$/;
 
@@ -110,7 +117,7 @@ export interface DiscoverOptions {
   /** A directory that is there but could not be listed. */
   onUnreadableDir?: (dir: string) => void;
   /**
-   * A directory with a lockfile that is not read, for its format or for lying below `maxDepth`,
+   * A directory with packages that are not read, for their format or for lying below `maxDepth`,
    * or one that was not looked into because there were too many (MAX_BELOW).
    */
   onUnread?: (dir: string) => void;
@@ -182,8 +189,7 @@ export async function discoverRepos(
       options.onUnreadableDir?.(dir);
       return;
     }
-    if (entries.some((e) => e.isFile() && (lockfileKind(e.name) || UNREAD_LOCKFILE.test(e.name))))
-      return options.onUnread?.(dir);
+    if (entries.some((e) => e.isFile() && holdsPackages(e.name))) return options.onUnread?.(dir);
     for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub), owner);
   };
 

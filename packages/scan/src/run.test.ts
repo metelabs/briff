@@ -1,4 +1,4 @@
-import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -249,6 +249,8 @@ describe("briff-scan run", () => {
       await writeFile(path.join(deep, "package-lock.json"), lock);
       expect(await completeOf()).toEqual({ a: undefined, b: true });
       expect(await completeOf("--max-depth", "7")).toEqual({ a: true, b: true });
+      await rename(path.join(deep, "package-lock.json"), path.join(deep, "package.json"));
+      expect(await completeOf()).toEqual({ a: undefined, b: true });
       // Another repo down there is not part of this one.
       await mkdir(path.join(deep, ".git"));
       expect(await completeOf()).toEqual({ a: true, b: true });
