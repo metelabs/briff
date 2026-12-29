@@ -8,6 +8,7 @@ import { DialogClose, FormDialog } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { FieldHelp, FormStatus, Label } from "@/components/ui/label";
 import { Tag } from "@/components/ui/tag";
+import { qrImage } from "@/lib/qr-image";
 
 import {
   confirmTwoFactorAction,
@@ -207,21 +208,19 @@ function RecoveryCodes({ codes }: { codes: string[] }) {
   );
 }
 
-/** Dark on white in both themes: many apps do not read an inverted code. */
+/**
+ * Dark on white in both themes: many apps do not read an inverted code. An image element, not
+ * inline SVG, so that password managers looking for a QR code among the page's images find it.
+ */
 function QrCode({ rows }: { rows: string[] }) {
-  const path = rows
-    .flatMap((row, y) => [...row].map((m, x) => (m === "1" ? `M${x} ${y}h1v1h-1z` : "")))
-    .join("");
   return (
-    <svg
-      viewBox={`0 0 ${rows.length} ${rows.length}`}
-      role="img"
-      aria-label="QR code for the authenticator app"
-      shapeRendering="crispEdges"
+    // eslint-disable-next-line @next/next/no-img-element -- made in the browser, nothing to optimise
+    <img
+      src={qrImage(rows)}
+      alt="QR code for the authenticator app"
+      width={176}
+      height={176}
       className="mx-auto size-44 rounded-[9px]"
-    >
-      <rect width="100%" height="100%" fill="#fff" />
-      <path d={path} fill="#000" />
-    </svg>
+    />
   );
 }

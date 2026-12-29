@@ -22,7 +22,7 @@ const MESSAGES: Record<string, string> = {
   account_not_linked:
     "An account with this email address already exists. Sign in with your password, verify the address under Settings, then use GitHub.",
   [TWO_FACTOR_ACCOUNT]:
-    "This account is protected by an authenticator app. Sign in with your password and a code.",
+    "This account is protected by an authenticator app, so GitHub cannot be added to it. Sign in with your password and a code. To use GitHub too, turn two-factor sign-in off under Settings, sign in with GitHub once, then turn it on again.",
   email_not_found:
     "GitHub did not share an email address. Add a verified one to your GitHub account, or sign up with your email.",
   access_denied: "GitHub sign-in was cancelled.",
