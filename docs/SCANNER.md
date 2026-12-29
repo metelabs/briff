@@ -230,7 +230,7 @@ package that is no longer listed count as removed, which resolves its alerts. It
   git or path source, an unknown format): the scanner still reports what it finds, but a missing
   package is not proof (`packages/scan/src/understood.ts`);
 - a lockfile lists no package at all, or a symbolic link stands for a package file or leads out of the
-  repo (links are not followed);
+  repo or into a directory the scanner skips (links are not followed);
 - a `package.json` or `composer.json` declares packages and no lockfile covers them (one next to it, or
   for a workspace the one above that lists it), or there is a `bun.lock`, `bun.lockb` or `deno.lock`,
   which the scanner does not read;

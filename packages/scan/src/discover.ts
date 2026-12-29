@@ -1,4 +1,4 @@
-import { MAX_DEPTH, SKIP_DIRS } from "./dirs";
+import { isReached, MAX_DEPTH, SKIP_DIRS } from "./dirs";
 import { parseHexLock } from "./hex-lock";
 import { parseSwiftResolved } from "./swift-resolved";
 import type { Dirent } from "node:fs";
@@ -164,7 +164,9 @@ async function linksPackages(dir: string, entry: Dirent, owner: string): Promise
   try {
     const target = await realpath(path.join(dir, entry.name));
     if (!(await stat(target)).isDirectory()) return false;
-    return path.relative(await realpath(owner), target).split(path.sep)[0] === "..";
+    const inRepo = path.relative(await realpath(owner), target);
+    // "" is the repo itself; ".." and directories the walk never enters are not reached.
+    return inRepo !== "" && !isReached(inRepo.split(path.sep), Infinity);
   } catch {
     // A dangling link leads nowhere.
     return false;
@@ -204,8 +206,10 @@ export async function discoverRepos(
       options.onUnreadableDir?.(dir);
       return;
     }
-    if (entries.some((e) => (e.isFile() || e.isSymbolicLink()) && holdsPackages(e.name)))
-      return options.onUnread?.(dir);
+    for (const entry of entries) {
+      if ((entry.isFile() && holdsPackages(entry.name)) || (await linksPackages(dir, entry, owner)))
+        return options.onUnread?.(dir);
+    }
     for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub), owner);
   };
 

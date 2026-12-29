@@ -236,11 +236,18 @@ describe("briff-scan run", () => {
         await mkdir(path.join(dir, repo, ".git"), { recursive: true });
         await writeFile(path.join(dir, repo, ".nvmrc"), "22");
       }
+      await mkdir(path.join(dir, "b", ".hidden"));
+      const low = path.join(dir, "b", "1/2/3/4/5/6/7");
+      await mkdir(low, { recursive: true });
+      await symlink(path.join(dir, "a"), path.join(low, "shared"));
+      expect(await completeOf()).toEqual({ a: true, b: undefined });
+      await rm(path.join(low, "shared"));
       // Links are not followed: one to a lockfile or out of the repo may hide packages.
       for (const [target, name, complete] of [
         ["../a/.nvmrc", "yarn.lock", undefined],
         ["../a", "shared", undefined],
         [".", "self", true],
+        [".hidden", "app", undefined],
       ] as const) {
         await symlink(target, path.join(dir, "b", name));
         expect(await completeOf(), name).toEqual({ a: true, b: complete });
