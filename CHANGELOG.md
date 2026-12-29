@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.1](https://github.com/metelabs/briff/compare/0.19.0...0.19.1) (2026-12-29)
+
+
+### Bug Fixes
+
+* **alerts:** resolve alerts of packages removed from a scanned repo ([#129](https://github.com/metelabs/briff/issues/129)) ([f91e4cf](https://github.com/metelabs/briff/commit/f91e4cffe2ae255454b61d2a53b4d9ba44f290d8))
+
 ## [0.19.0](https://github.com/metelabs/briff/compare/0.18.0...0.19.0) (2026-12-29)
 
 
