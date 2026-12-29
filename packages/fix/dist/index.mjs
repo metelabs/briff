@@ -2726,20 +2726,21 @@ function readLock(project) {
 var linesOf = (lock, name) => new Set(installsOf(lock, name).map((i) => lineOf(i.version)));
 function versionsUsed(lock, name) {
   const used = /* @__PURE__ */ new Map();
-  const add = (key, version2) => used.set(key, (used.get(key) ?? /* @__PURE__ */ new Set()).add(version2));
+  const byPath = (d, i) => `path\0${d.path}\0${i.folder}`;
+  const byName = (d, i) => `name\0${d.folder}\0${i.folder}`;
   for (const install of installsOf(lock, name)) {
-    for (const { path: path2, folder } of dependentsOf(lock, install.path)) {
-      add(`path ${path2}`, install.version);
-      if (folder !== null) add(`name ${folder}`, install.version);
+    for (const dependent of dependentsOf(lock, install.path)) {
+      for (const key of [byPath(dependent, install), byName(dependent, install)])
+        used.set(key, (used.get(key) ?? /* @__PURE__ */ new Set()).add(install.version));
     }
   }
-  return ({ path: path2, folder }) => used.get(`path ${path2}`) ?? used.get(`name ${folder}`) ?? /* @__PURE__ */ new Set();
+  return (dependent, install) => used.get(byPath(dependent, install)) ?? (dependent.folder === null ? void 0 : used.get(byName(dependent, install))) ?? /* @__PURE__ */ new Set();
 }
 function crossedLine(before, after, name, targets) {
   const usedBefore = versionsUsed(before, name);
   return installsOf(after, name).some(
     (install) => dependentsOf(after, install.path).some((dependent) => {
-      const old = [...usedBefore(dependent)];
+      const old = [...usedBefore(dependent, install)];
       const line = lineOf(install.version);
       return old.length > 0 && !old.some((version2) => lineOf(version2) === line) && // An updated package that now asks for the other line made that choice itself.
       [...old, ...targets].some(
@@ -2753,7 +2754,7 @@ function openFixes(lock, before, fixes) {
     const known = new Set(installsOf(before, fix.package).map((i) => i.version));
     const used = versionsUsed(before, fix.package);
     const replaced = (install) => dependentsOf(lock, install.path).some((dependent) => {
-      const old = used(dependent);
+      const old = used(dependent, install);
       return old.has(fix.installed) && !old.has(install.version);
     });
     return installsOf(lock, fix.package).filter(

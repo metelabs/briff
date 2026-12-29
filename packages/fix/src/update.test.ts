@@ -176,6 +176,24 @@ describe("applyFixes", () => {
     expect(res.skipped).toHaveLength(1);
   });
 
+  it("follows each alias of a package on its own", async () => {
+    const { project: p } = project(
+      {
+        "": { dependencies: { a: "^1.0.0" } },
+        "node_modules/a": {
+          version: "1.0.0",
+          dependencies: { first: "npm:left@>=1", second: "npm:left@1.0.5" },
+        },
+        "node_modules/first": { name: "left", version: "1.0.0" },
+        "node_modules/second": { name: "left", version: "1.0.5" },
+      },
+      (packages) => void (packages["node_modules/first"].version = "1.0.5")
+    );
+    const res = await applyFixes(p, [fix("left", "1.0.0", "1.1.0")]);
+    expect(res.applied).toEqual([]);
+    expect(res.skipped).toHaveLength(1);
+  });
+
   it("refuses a new major version of another package the project asks for", async () => {
     const { project: p } = project(
       {

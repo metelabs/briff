@@ -81,20 +81,27 @@ const linesOf = (lock: Lock, name: string): Set<string> =>
   new Set(installsOf(lock, name).map((i) => lineOf(i.version)));
 
 /**
- * Which versions of `name` each package that needs it got. An update can move a package to another
- * folder, so one that is not at its old path is looked up by its name.
+ * Which versions of `name` each package that needs it got, per name it is installed under: one
+ * package can ask for it twice, through an alias. An update can move a package to another folder,
+ * so one that is not at its old path is looked up by its name.
  */
-function versionsUsed(lock: Lock, name: string): (dependent: Dependent) => ReadonlySet<string> {
+function versionsUsed(
+  lock: Lock,
+  name: string
+): (dependent: Dependent, install: Installed) => ReadonlySet<string> {
   const used = new Map<string, Set<string>>();
-  const add = (key: string, version: string) =>
-    used.set(key, (used.get(key) ?? new Set()).add(version));
+  const byPath = (d: Dependent, i: Installed) => `path\0${d.path}\0${i.folder}`;
+  const byName = (d: Dependent, i: Installed) => `name\0${d.folder}\0${i.folder}`;
   for (const install of installsOf(lock, name)) {
-    for (const { path, folder } of dependentsOf(lock, install.path)) {
-      add(`path ${path}`, install.version);
-      if (folder !== null) add(`name ${folder}`, install.version);
+    for (const dependent of dependentsOf(lock, install.path)) {
+      for (const key of [byPath(dependent, install), byName(dependent, install)])
+        used.set(key, (used.get(key) ?? new Set()).add(install.version));
     }
   }
-  return ({ path, folder }) => used.get(`path ${path}`) ?? used.get(`name ${folder}`) ?? new Set();
+  return (dependent, install) =>
+    used.get(byPath(dependent, install)) ??
+    (dependent.folder === null ? undefined : used.get(byName(dependent, install))) ??
+    new Set();
 }
 
 /** Whether a package that could have stayed on its release line of `name` was given another one. */
@@ -102,7 +109,7 @@ function crossedLine(before: Lock, after: Lock, name: string, targets: readonly 
   const usedBefore = versionsUsed(before, name);
   return installsOf(after, name).some((install) =>
     dependentsOf(after, install.path).some((dependent) => {
-      const old = [...usedBefore(dependent)];
+      const old = [...usedBefore(dependent, install)];
       const line = lineOf(install.version);
       return (
         old.length > 0 &&
@@ -130,7 +137,7 @@ function openFixes(lock: Lock, before: Lock, fixes: readonly PlannedFix[]): Open
     /** An older copy that was there already is no fix for a package that used the vulnerable one. */
     const replaced = (install: Installed) =>
       dependentsOf(lock, install.path).some((dependent) => {
-        const old = used(dependent);
+        const old = used(dependent, install);
         return old.has(fix.installed) && !old.has(install.version);
       });
     return installsOf(lock, fix.package)
