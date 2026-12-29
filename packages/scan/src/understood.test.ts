@@ -11,7 +11,7 @@ const entry = (header: string, version: string) => `${header}:\n  version ${vers
 
 describe("isUnderstood", () => {
   it("accepts lockfiles whose every entry is a release", () => {
-    const link = { "node_modules/app": { link: true }, app: {} };
+    const link = { "node_modules/app": { link: true, resolved: "app" }, app: {} };
     expect(isUnderstood("npm", npm({ ...a, ...link }))).toBe(true);
     expect(
       isUnderstood("pnpm", "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n  '@b/c@2.0.0': {}\n")
@@ -59,6 +59,30 @@ describe("isUnderstood", () => {
     ).toBe(false);
   });
 
+  it("tells the repo's own linked packages from folders whose version nobody knows", () => {
+    const linked = (resolved: string) =>
+      npm({ ...a, "node_modules/x": { link: true, resolved }, "libs/x": {}, "../x": {} });
+    expect(isUnderstood("npm", linked("libs/x"))).toBe(true);
+    expect(isUnderstood("npm", linked("../x"))).toBe(false);
+    const pnpm = (version: string) =>
+      [
+        "lockfileVersion: '9.0'",
+        "importers:",
+        "  apps/web:",
+        "    dependencies:",
+        "      a: { specifier: ^1.0.0, version: 1.0.0 }",
+        `      x: { specifier: any, version: "${version}" }`,
+        "  libs/x: {}",
+        "packages:",
+        "  a@1.0.0: {}",
+        "",
+      ].join("\n");
+    expect(isUnderstood("pnpm", pnpm("link:../../libs/x"))).toBe(true);
+    expect(isUnderstood("pnpm", pnpm("link:../../../x"))).toBe(false);
+    expect(isUnderstood("pnpm", pnpm("file:../x"))).toBe(false);
+    expect(isUnderstood("yarn", yarn(entry('"x@link:../x"', '"0.0.0"')))).toBe(false);
+  });
+
   it("refuses unknown formats, broken files and lists that are not complete", () => {
     expect(isUnderstood("npm", "{}")).toBe(false);
     expect(isUnderstood("npm", npm(a, 4))).toBe(false);
@@ -99,6 +123,8 @@ describe("lacksLockfile", () => {
   });
 
   it("needs a composer.lock next to the composer.json", async () => {
+    const broken = await lacksLockfile("/r/api/composer.json", [], async () => "{ broken");
+    expect(broken).toBe(true);
     expect(await lacks("/r/composer.json", "composer", "{}", "/r/composer.lock")).toBe(false);
     expect(await lacks("/r/api/composer.json", "composer", "{}", "/r/composer.lock")).toBe(true);
   });

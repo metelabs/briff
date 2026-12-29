@@ -17,12 +17,17 @@ function npm(content: string): boolean {
   const lock = table(JSON.parse(content));
   // Version 1 names no root and mixes in git and file sources by version.
   if (lock.lockfileVersion !== 2 && lock.lockfileVersion !== 3) return false;
-  const installed = Object.entries(table(lock.packages)).filter(([key]) =>
-    key.includes("node_modules/")
-  );
+  const packages = table(lock.packages);
+  // A link is the repo's own package, or a folder outside it whose version nobody knows.
+  const isOwn = (target: unknown) =>
+    typeof target === "string" && !target.startsWith("..") && target in packages;
+  const installed = Object.entries(packages).filter(([key]) => key.includes("node_modules/"));
   return (
     installed.length > 0 &&
-    installed.every(([, pkg]) => table(pkg).link === true || isRelease(table(pkg).version))
+    installed.every(([, value]) => {
+      const pkg = table(value);
+      return pkg.link === true ? isOwn(pkg.resolved) : isRelease(pkg.version);
+    })
   );
 }
 
@@ -30,11 +35,25 @@ function pnpm(content: string): boolean {
   const lock = table(parseYamlLock(content));
   const major = Number.parseFloat(String(lock.lockfileVersion));
   const keys = Object.keys(table(lock.packages));
+  const importers = lock.importers === undefined ? { ".": lock } : table(lock.importers);
+  // `link:` to another importer is the repo's own package; any other source has no known version.
+  const isPlaced = (dir: string, dependency: unknown) => {
+    const version = typeof dependency === "string" ? dependency : table(dependency).version;
+    if (typeof version !== "string") return false;
+    return version.startsWith("link:")
+      ? path.posix.join(dir, version.slice("link:".length)) in importers
+      : isRelease(version);
+  };
   return (
     major >= 5 &&
     major < 10 &&
     keys.length > 0 &&
-    keys.every((key) => parsePnpmPackageKey(key, major < 9) !== null)
+    keys.every((key) => parsePnpmPackageKey(key, major < 9) !== null) &&
+    Object.entries(importers).every(([dir, importer]) =>
+      ["dependencies", "devDependencies", "optionalDependencies"].every((section) =>
+        Object.values(table(table(importer)[section])).every((dep) => isPlaced(dir, dep))
+      )
+    )
   );
 }
 
@@ -50,6 +69,7 @@ function yarn(content: string): boolean {
       if (!/^"?(?:@[^@/]+\/)?[^@/]+@.+:$/.test(header)) return false;
       // The repo's own packages.
       if (/@workspace:/.test(header)) return true;
+      if (/@(?:link|portal|file):/.test(header)) return false;
       const versions = body.flatMap((line) => /^ {2}version:? +"?([^"\s]+)"?\s*$/.exec(line) ?? []);
       return versions.length === 2 && isRelease(versions[1]);
     })
@@ -88,6 +108,15 @@ const CHECKS: Partial<Record<LockfileKind, (content: string) => boolean>> = {
 export function isUnderstood(kind: LockfileKind, content: string): boolean {
   try {
     return CHECKS[kind]?.(content) ?? false;
+  } catch {
+    return false;
+  }
+}
+
+function isJson(content: string): boolean {
+  try {
+    JSON.parse(content);
+    return true;
   } catch {
     return false;
   }
@@ -137,7 +166,9 @@ export async function lacksLockfile(
   const file = path.basename(manifest);
   if (file === "composer.json") {
     if (beside(["composer"])) return false;
-    const { require, requireDev } = composerDeclared(await read(manifest));
+    const content = await read(manifest);
+    if (!isJson(content)) return true;
+    const { require, requireDev } = composerDeclared(content);
     return require.length + requireDev.length > 0;
   }
   if (file !== "package.json" || beside(JS_LOCKS)) return false;
