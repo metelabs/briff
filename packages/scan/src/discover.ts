@@ -106,7 +106,10 @@ export interface DiscoverOptions {
   depthPerRepo?: boolean;
   /** A directory that is there but could not be listed. */
   onUnreadableDir?: (dir: string) => void;
-  /** The first lockfile found in a directory below `maxDepth`; it is not read. */
+  /**
+   * A directory below `maxDepth` that holds a lockfile, which is not read, or that was not
+   * looked into because there were too many (MAX_BELOW).
+   */
   onTooDeep?: (dir: string) => void;
 }
 
@@ -143,6 +146,9 @@ async function gitMarker(dir: string): Promise<GitMarker> {
   }
 }
 
+/** Directories per repo below the depth limit whose names are looked at, so the limit still bounds the walk. */
+export const MAX_BELOW = 2_000;
+
 const enterable = (entries: readonly Dirent[]): string[] =>
   entries
     .filter((e) => e.isDirectory() && !e.name.startsWith(".") && !SKIP_DIRS.has(e.name))
@@ -160,7 +166,11 @@ export async function discoverRepos(
   const repos = new Map<string, DiscoveredRepo>();
 
   // Only names are looked at: whether the limit left out a lockfile of the repo above it.
-  const lookBelow = async (dir: string): Promise<void> => {
+  const below = new Map<string, number>();
+  const lookBelow = async (dir: string, owner: string): Promise<void> => {
+    const seen = (below.get(owner) ?? 0) + 1;
+    below.set(owner, seen);
+    if (seen > MAX_BELOW) return options.onTooDeep?.(dir);
     if (options.depthPerRepo && (await gitMarker(dir))) return;
     let entries;
     try {
@@ -171,7 +181,7 @@ export async function discoverRepos(
     }
     if (entries.some((entry) => entry.isFile() && lockfileKind(entry.name)))
       return options.onTooDeep?.(dir);
-    for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub));
+    for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub), owner);
   };
 
   const visit = async (dir: string, level: number, repoRoot: string | null): Promise<void> => {
@@ -229,7 +239,8 @@ export async function discoverRepos(
 
     if (depth >= maxDepth) {
       if (options.onTooDeep)
-        for (const sub of enterable(entries)) await lookBelow(path.join(dir, sub));
+        for (const sub of enterable(entries))
+          await lookBelow(path.join(dir, sub), currentRepo ?? root);
       return;
     }
     for (const sub of enterable(entries)) {

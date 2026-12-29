@@ -37,12 +37,13 @@ export type CollectMode =
 
 /**
  * Whether a file that listed no package leaves the read in doubt. A lockfile may have a format
- * the parser does not know; Maven and NuGet manifests can name a package without a version the
- * scanner can work out, so there a missing row never proves a removal.
+ * the parser does not know. Files that are no full list never prove a removal: Maven and NuGet
+ * manifests can name a package without a version the scanner can work out, and a requirements
+ * file can include others, name a URL or leave out what its packages pull in.
  */
 function inDoubt(lockfile: DiscoveredLockfile, rows: number): boolean {
-  if (lockfile.kind === "maven" || lockfile.kind === "nuget") return true;
-  if (rows > 0 || lockfile.kind === "actions" || lockfile.kind === "requirements") return false;
+  if (["maven", "nuget", "requirements"].includes(lockfile.kind)) return true;
+  if (rows > 0 || lockfile.kind === "actions") return false;
   return !["mix.exs", "Package.swift", "pubspec.yaml"].includes(path.basename(lockfile.path));
 }
 

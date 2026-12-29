@@ -253,6 +253,7 @@ describe("briff-scan run", () => {
         ["package-lock.json", "{}"],
         ["yarn.lock", "something else"],
         ["pom.xml", "<project></project>"],
+        ["requirements.txt", "django==5.0.0\n-r base.txt\n"],
       ]) {
         await writeFile(path.join(dir, "b", file), text);
         expect(await completeOf(), file).toEqual({ a: true, b: undefined });

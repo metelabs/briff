@@ -227,8 +227,10 @@ package that is no longer listed count as removed, which resolves its alerts. It
 - a file or directory could not be read, or a lockfile listed no package (it may have a format the
   scanner does not know);
 - a lockfile lies deeper than `--max-depth`;
-- the repo has Maven, Gradle or NuGet files: a package can be declared there without a version the
-  scanner can work out, so a missing one is not proof.
+- the repo has Maven, Gradle or NuGet files or a `requirements.txt`: none of them is a sure list of
+  everything installed (a version the scanner cannot work out, a `-r` include, a URL), so a missing
+  package is not proof;
+- the repo has more than 2000 directories below `--max-depth` to check for lockfiles.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.
