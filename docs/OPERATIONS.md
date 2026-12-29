@@ -101,6 +101,10 @@ email says how many. If every configured channel fails (SMTP error, webhook non-
 released and the next failure or `ops-check` tick (which revisits jobs failed in the last 2 hours) tries again. With neither SMTP nor a webhook
 configured, the alert is only written to the worker log (`"msg":"ops alert"`, once per window).
 
+Two alerts come from a security scan that otherwise succeeds: `security-scan:known-exploited` (CISA's list
+could not be downloaded from its site or from GitHub; the stored one is used) and
+`security-scan:unreadable` (OSV records Briff cannot read, with their ids; please report them).
+
 A type that has never succeeded is not alerted on until a job of that type was queued and a grace
 period passed, so a new instance or an upgrade that adds a job type stays quiet.
 

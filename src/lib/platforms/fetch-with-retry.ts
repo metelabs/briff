@@ -91,6 +91,9 @@ async function jsonBody(label: string, res: Response, timeoutMs: number): Promis
  * can wrap in try/catch (or Promise.allSettled) when they want graceful
  * degradation. Standard pattern for all platform fetchers.
  */
+/** The host answered with something the schema does not allow: asking again will not help. */
+export class ResponseShapeError extends Error {}
+
 export async function fetchJson<T>(
   label: string,
   input: string | URL,
@@ -103,6 +106,6 @@ export async function fetchJson<T>(
   const parsed = schema.safeParse(
     await jsonBody(label, res, Math.max(options.timeoutMs ?? 0, BODY_TIMEOUT_MS))
   );
-  if (!parsed.success) throw new Error(`${label}: invalid response shape`);
+  if (!parsed.success) throw new ResponseShapeError(`${label}: invalid response shape`);
   return parsed.data;
 }

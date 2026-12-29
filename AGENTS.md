@@ -560,7 +560,7 @@ Checks before a PR: `npm run typecheck && npm run lint && npm test`. DB-backed t
     `deliveredAt = null` (bulletin only; emailed later if OSV raises them or CISA lists them).
     An advisory with a CVE in CISA's Known Exploited Vulnerabilities catalogue (`Advisory.exploitedAt`,
     `src/security/known-exploited.ts`) is emailed whatever its severity, listed first and labelled. The scheduled run
-    refreshes the catalogue in its handler (a failure keeps the stored one); every run marks the advisories from it. Backlog alerts are never
+    refreshes the catalogue in its handler (CISA's site, else its GitHub copy; a failure keeps the stored one and alerts the operator); every run marks the advisories from it. Backlog alerts are never
     emailed one by one: one first-scan summary (count, critical/high count, repos, link to
     `/alerts`) in the same run's email, then they are marked delivered (`splitPending`,
     `backlogSummary`).
