@@ -1,14 +1,13 @@
 import { createMcpHandler, originValidationResponse } from "@modelcontextprotocol/server";
 
 import { getDb } from "@/lib/db/client";
-import { withOrg } from "@/lib/db/with-org";
 import { mcpRequestAllowed } from "@/lib/auth/signup-limit";
 import { getEnv } from "@/lib/env";
 import { readCapped } from "@/lib/http/read-capped";
 import { log } from "@/lib/log";
 import { briffMcpServer } from "@/lib/mcp/server";
-import { findScanTokenByHash, noteTokenUse } from "@/lib/scan/token-store";
-import { resolveReadAuth } from "@/lib/scan/tokens";
+import { readAuthOf } from "@/lib/scan/read-auth";
+import { noteTokenUse } from "@/lib/scan/token-store";
 
 const MAX_BYTES = 64 * 1024;
 
@@ -23,11 +22,7 @@ async function handle(request: Request): Promise<Response> {
   const foreign = originValidationResponse(request, [new URL(getEnv().BETTER_AUTH_URL).hostname]);
   if (foreign) return foreign;
   const db = getDb();
-  const auth = await resolveReadAuth(
-    request.headers.get("authorization"),
-    (hash) => findScanTokenByHash(db, hash),
-    async (orgId, userId) => (await withOrg(db, orgId).orgMember.count({ where: { userId } })) > 0
-  );
+  const auth = await readAuthOf(db, request);
   if (!auth.ok) {
     return refuse(
       401,

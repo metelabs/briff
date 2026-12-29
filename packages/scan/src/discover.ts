@@ -1,3 +1,4 @@
+import { SKIP_DIRS } from "./dirs";
 import { parseHexLock } from "./hex-lock";
 import { parseSwiftResolved } from "./swift-resolved";
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
@@ -95,30 +96,7 @@ export function lockfileKind(fileName: string): LockfileKind | null {
   );
 }
 
-/** Directories never entered (besides dot-directories). */
-export const SKIP_DIRS: ReadonlySet<string> = new Set([
-  "node_modules",
-  "dist",
-  "build",
-  "out",
-  "coverage",
-  "vendor",
-  "target",
-  "Pods",
-  "DerivedData",
-  "deps",
-  "_build",
-  // Python virtualenvs and installed packages: their files describe what pip installed, not
-  // what the project declares (`.venv` is already a dot-directory).
-  "venv",
-  "site-packages",
-  "__pypackages__",
-  // Test data: lockfiles, Dockerfiles and version files there describe nothing that runs.
-  "__fixtures__",
-  "fixtures",
-  "testdata",
-  "__mocks__",
-]);
+export { SKIP_DIRS };
 
 export interface DiscoverOptions {
   maxDepth?: number;
