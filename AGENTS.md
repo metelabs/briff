@@ -86,6 +86,8 @@ src/replay/              replay harness: scenarios of real incidents (items + sa
                          events), engine running the pure pipeline on a fake hourly clock, timeline page
 packages/scan/           npm package `briff-scan` (MIT): CLI + lockfile/runtime parsers, no server imports;
                          the app imports the parsers as `@scan/*` (tsconfig path), never copies them
+packages/fix/            briff-fix (MIT), the GitHub Action users run to get fix pull requests: asks /api/fixes, lets npm rewrite the
+                         lockfile, commits through GitHub's API; `dist/index.mjs` is committed (node packages/fix/build.mjs)
 scripts/                 scan-local.ts (tsx; thin wrapper: briff-scan --all-repos over ~/code for the systemd unit),
                          build-worker.mjs (esbuild), replay.ts
 deploy/systemd/          systemd user units for the scanner
@@ -182,8 +184,14 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   Auth is a `ScanToken` with `scope = read` (`resolveReadAuth`): it cannot upload, an `upload` token cannot read, and
   it works only while its creator is a member. Tools only read, and only return what Briff derived itself: never an
   advisory summary, a release note or bulletin text (third-party words an agent could follow). A new tool keeps both rules.
+- briff-fix (`packages/fix`, `/api/fixes`, docs/getting-started/fix-pull-requests.md): the plan (`src/lib/fixes/plan.ts`) names npm versions by
+  `lineFixes` only and holds no third-party text; the action (`parsePlan`) checks every name, version and id, as they reach npm's command
+  line and a pull request. Briff itself never gets write access to a repo. The action keeps an update only when the
+  lockfile shows it worked and no updated package left its release line; it runs npm with `--package-lock-only
+--ignore-scripts` and without its tokens, never overwrites someone's commit and never re-proposes a closed update.
+  Users pin the tag `fix-v1`: a change that breaks its inputs or the plan's format needs a new tag and `version`.
 - Mutations from the UI are Server Actions; route handlers only for external callers
-  (`/api/scan`, `/api/mcp`, `/api/health`, auth, the Paddle webhook) and the export downloads (`/api/export`, `/api/export/audit`).
+  (`/api/scan`, `/api/mcp`, `/api/fixes`, `/api/health`, auth, the Paddle webhook) and the export downloads (`/api/export`, `/api/export/audit`).
 - Billing (docs/BILLING.md, hosted only): `Org.plan` is written only by the billing module
   (`applyOrgPlan`, `src/lib/billing/sync.ts`) and the admin's Edit limits action; both hold the
   per-org billing advisory lock and record `Org.planSource` (billing never touches `unlimited` and

@@ -1,0 +1,240 @@
+import semver from "semver";
+
+import {
+  accepts,
+  dependentsOf,
+  folderOf,
+  installsOf,
+  lineOf,
+  parseLock,
+  type Installed,
+  type Lock,
+} from "./lock";
+import { raisedSpec, replaceSpec } from "./manifest";
+import type { PlannedFix } from "./plan";
+
+// Applies the planned fixes to one project, one package at a time, and keeps a package's change
+// only when the lockfile shows that it worked.
+
+/** The project's files and npm; paths are relative to the project's directory. */
+export interface Project {
+  read(path: string): string;
+  write(path: string, text: string): void;
+  /** `npm update <names>` on the lockfile only; throws with npm's message. */
+  npmUpdate(names: readonly string[]): Promise<void>;
+}
+
+export type SkipReason =
+  /** A package.json asks for it in a form that has no version to raise. */
+  | { kind: "manifest"; spec: string }
+  /** The packages that need it do not accept the fixed version. */
+  | { kind: "held"; by: string[] }
+  /** npm would only do it with a new major version of this package. */
+  | { kind: "major"; name: string }
+  | { kind: "npm"; message: string }
+  | { kind: "time" };
+
+export interface AppliedFix {
+  fix: PlannedFix;
+  /** The versions installed instead. */
+  to: string[];
+}
+
+export interface SkippedFix {
+  fix: PlannedFix;
+  reason: SkipReason;
+}
+
+/** Another package whose version changed along with the fixes. */
+export interface MovedPackage {
+  name: string;
+  from: string[];
+  to: string[];
+}
+
+export interface UpdateResult {
+  applied: AppliedFix[];
+  skipped: SkippedFix[];
+  moved: MovedPackage[];
+}
+
+const LOCK = "package-lock.json";
+/** A fix can need its parent updated, and that one its own parent. */
+const ROUNDS = 4;
+
+const manifestOf = (path: string): string =>
+  path === "" ? "package.json" : `${path}/package.json`;
+
+function readLock(project: Project): Lock {
+  const lock = parseLock(project.read(LOCK));
+  if (!lock)
+    throw new Error("package-lock.json has no packages list; update it with npm 7 or newer.");
+  return lock;
+}
+
+const linesOf = (lock: Lock, name: string): Set<string> =>
+  new Set(installsOf(lock, name).map((i) => lineOf(i.version)));
+
+interface Open {
+  fix: PlannedFix;
+  install: Installed;
+}
+
+/** The fixes whose vulnerable version is still installed, or replaced by one older than the fix. */
+function openFixes(lock: Lock, before: Lock, fixes: readonly PlannedFix[]): Open[] {
+  return fixes.flatMap((fix) => {
+    const known = new Set(installsOf(before, fix.package).map((i) => i.version));
+    return installsOf(lock, fix.package)
+      .filter(
+        (i) =>
+          i.version === fix.installed ||
+          (!known.has(i.version) &&
+            lineOf(i.version) === lineOf(fix.installed) &&
+            semver.lt(i.version, fix.target))
+      )
+      .map((install) => ({ fix, install }));
+  });
+}
+
+/** Updates one package (all its planned versions) on top of the current files. */
+async function updatePackage(
+  project: Project,
+  fixes: readonly PlannedFix[]
+): Promise<SkipReason | null> {
+  const before = readLock(project);
+  /** Release lines installed before, for every package npm is asked to update. */
+  const lines = new Map<string, Set<string>>();
+  const folders = new Set<string>();
+  const holders = new Set<string>();
+  const ask = (folder: string, name: string) => {
+    folders.add(folder);
+    if (!lines.has(name)) lines.set(name, linesOf(before, name));
+  };
+
+  let lock = before;
+  for (let round = 0; round < ROUNDS; round++) {
+    const open = openFixes(lock, before, fixes);
+    if (open.length === 0) break;
+    const size = folders.size;
+    let edited = false;
+    holders.clear();
+    for (const { fix, install } of open) {
+      ask(install.folder, fix.package);
+      let level: string[] = [];
+      for (const dependent of dependentsOf(lock, install.path)) {
+        if (accepts(dependent.spec, fix.target)) continue;
+        if (dependent.folder !== null) {
+          level.push(dependent.path);
+          const { name, version } = lock.packages[dependent.path];
+          holders.add(`${name ?? dependent.folder}@${version}`);
+          continue;
+        }
+        const file = manifestOf(dependent.path);
+        const spec = raisedSpec(dependent.spec, fix.target);
+        const next =
+          spec &&
+          replaceSpec(project.read(file), dependent.section, install.folder, dependent.spec, spec);
+        if (!next) return { kind: "manifest", spec: dependent.spec };
+        project.write(file, next);
+        edited = true;
+      }
+      // A package that asks for the old version moves too, and with each round one more level above it.
+      const seen = new Set<string>();
+      for (let depth = 0; depth <= round && level.length > 0; depth++) {
+        for (const path of level) {
+          seen.add(path);
+          const folder = folderOf(path) ?? path;
+          ask(folder, lock.packages[path].name ?? folder);
+        }
+        level = level
+          .flatMap((path) => dependentsOf(lock, path))
+          .flatMap((d) => (d.folder !== null && !seen.has(d.path) ? [d.path] : []));
+      }
+    }
+    if (round > 0 && folders.size === size && !edited) break;
+    try {
+      await project.npmUpdate([...folders]);
+    } catch (err) {
+      return { kind: "npm", message: err instanceof Error ? err.message : String(err) };
+    }
+    lock = readLock(project);
+  }
+
+  if (openFixes(lock, before, fixes).length > 0) return { kind: "held", by: [...holders].sort() };
+  // A wide requirement (`>=1`) lets npm go to a new major version: not in a security update.
+  for (const [name, known] of lines) {
+    if ([...linesOf(lock, name)].some((line) => !known.has(line))) return { kind: "major", name };
+  }
+  return null;
+}
+
+/** A git or file dependency can carry a version that is none. */
+function byVersion(a: string, b: string): number {
+  return semver.valid(a) && semver.valid(b) ? semver.compare(a, b) : a.localeCompare(b);
+}
+
+function versionsByName(lock: Lock): Map<string, string[]> {
+  const versions = new Map<string, Set<string>>();
+  for (const [path, { name, version, link }] of Object.entries(lock.packages)) {
+    const folder = folderOf(path);
+    if (!folder || link || !version) continue;
+    const real = name ?? folder;
+    versions.set(real, (versions.get(real) ?? new Set()).add(version));
+  }
+  return new Map([...versions].map(([name, set]) => [name, [...set].sort(byVersion)]));
+}
+
+function movedPackages(before: Lock, after: Lock, fixed: ReadonlySet<string>): MovedPackage[] {
+  const from = versionsByName(before);
+  const to = versionsByName(after);
+  return [...new Set([...from.keys(), ...to.keys()])]
+    .sort()
+    .map((name) => ({ name, from: from.get(name) ?? [], to: to.get(name) ?? [] }))
+    .filter((m) => !fixed.has(m.name) && m.from.join() !== m.to.join());
+}
+
+export async function applyFixes(
+  project: Project,
+  planned: readonly PlannedFix[],
+  timeLeft: () => boolean = () => true
+): Promise<UpdateResult> {
+  const start = readLock(project);
+  const present = planned.filter((fix) =>
+    installsOf(start, fix.package).some((i) => i.version === fix.installed)
+  );
+  const manifests = Object.keys(start.packages)
+    .filter((path) => !path.includes("node_modules/"))
+    .map(manifestOf);
+  const snapshot = () => new Map([LOCK, ...manifests].map((file) => [file, project.read(file)]));
+
+  const skipped: SkippedFix[] = [];
+  for (const name of new Set(present.map((f) => f.package))) {
+    const fixes = present.filter((f) => f.package === name);
+    const saved = snapshot();
+    const reason: SkipReason | null = timeLeft()
+      ? await updatePackage(project, fixes)
+      : { kind: "time" };
+    if (!reason) continue;
+    for (const [file, text] of saved) if (project.read(file) !== text) project.write(file, text);
+    skipped.push(...fixes.map((fix) => ({ fix, reason })));
+  }
+
+  // A later update may have closed what an earlier one could not, so the final file decides.
+  const end = readLock(project);
+  const open = new Set(openFixes(end, start, present).map((o) => o.fix));
+  const closed = present.filter((fix) => !open.has(fix));
+  return {
+    applied: closed.map((fix) => ({
+      fix,
+      to: [
+        ...new Set(
+          installsOf(end, fix.package)
+            .map((i) => i.version)
+            .filter((v) => lineOf(v) === lineOf(fix.installed) && semver.gte(v, fix.target))
+        ),
+      ].sort(semver.compare),
+    })),
+    skipped: skipped.filter((s) => open.has(s.fix)),
+    moved: movedPackages(start, end, new Set(closed.map((fix) => fix.package))),
+  };
+}

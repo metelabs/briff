@@ -20,7 +20,8 @@
     ],
     "paths": {
       "@/*": ["./src/*"],
-      "@scan/*": ["./packages/scan/src/*"]
+      "@scan/*": ["./packages/scan/src/*"],
+      "@fix/*": ["./packages/fix/src/*"]
     }
   },
   "include": [

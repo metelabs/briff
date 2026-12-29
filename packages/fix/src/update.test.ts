@@ -1,0 +1,231 @@
+import { describe, expect, it } from "vitest";
+
+import { accepts, dependentsOf, parseLock, resolveFrom, type LockEntry } from "./lock";
+import { raisedSpec, replaceSpec } from "./manifest";
+import type { PlannedFix } from "./plan";
+import { applyFixes, type Project } from "./update";
+
+const fix = (name: string, installed: string, target: string): PlannedFix => ({
+  package: name,
+  installed,
+  target,
+  advisories: [{ id: "GHSA-1", severity: "HIGH", exploited: false }],
+});
+
+/** A project in memory; `npm` stands in for `npm update` and changes the lockfile's packages. */
+function project(
+  packages: Record<string, LockEntry>,
+  npm: (packages: Record<string, LockEntry>, names: readonly string[]) => void
+) {
+  const files = new Map<string, string>();
+  for (const [path, entry] of Object.entries(packages)) {
+    if (!path.includes("node_modules/"))
+      files.set(path ? `${path}/package.json` : "package.json", JSON.stringify(entry, null, 2));
+  }
+  files.set("package-lock.json", JSON.stringify({ lockfileVersion: 3, packages }));
+  const calls: string[][] = [];
+  const it: Project = {
+    read: (path) => files.get(path) ?? "",
+    write: (path, text) => void files.set(path, text),
+    npmUpdate: async (names) => {
+      calls.push([...names].sort());
+      const lock = JSON.parse(files.get("package-lock.json") ?? "") as {
+        packages: Record<string, LockEntry>;
+      };
+      npm(lock.packages, names);
+      files.set("package-lock.json", JSON.stringify(lock));
+    },
+  };
+  return { project: it, files, calls };
+}
+
+describe("applyFixes", () => {
+  it("lets npm move a package its parents accept, and leaves package.json alone", async () => {
+    const {
+      project: p,
+      files,
+      calls,
+    } = project(
+      {
+        "": { dependencies: { a: "^1.0.0" } },
+        "node_modules/a": { version: "1.0.0", dependencies: { left: "^2.0.0" } },
+        "node_modules/left": { version: "2.0.0" },
+      },
+      (packages) => void (packages["node_modules/left"].version = "2.3.0")
+    );
+    const manifest = files.get("package.json");
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0"), fix("gone", "1.0.0", "1.0.1")]);
+    expect(res.applied.map((a) => [a.fix.package, a.to])).toEqual([["left", ["2.3.0"]]]);
+    expect(res.skipped).toEqual([]);
+    expect(calls).toEqual([["left"]]);
+    expect(files.get("package.json")).toBe(manifest);
+  });
+
+  it("raises a pinned requirement in the workspace that has it, keeping its form", async () => {
+    const { project: p, files } = project(
+      {
+        "": { dependencies: {} },
+        "apps/web": { devDependencies: { left: "~2.0.0" } },
+        "node_modules/left": { version: "2.0.0" },
+      },
+      (packages) => void (packages["node_modules/left"].version = "2.1.0")
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.applied).toHaveLength(1);
+    expect(files.get("apps/web/package.json")).toContain('"left": "~2.1.0"');
+  });
+
+  it("moves a parent that pins the old version, then the parent's own parent", async () => {
+    const { project: p, calls } = project(
+      {
+        "": { dependencies: { top: "^1.0.0" } },
+        "node_modules/top": { version: "1.0.0", dependencies: { mid: "1.0.0" } },
+        "node_modules/mid": { version: "1.0.0", dependencies: { left: "2.0.0" } },
+        "node_modules/left": { version: "2.0.0" },
+      },
+      (packages, names) => {
+        // `mid` is pinned too: nothing moves before `top` does.
+        if (!names.includes("top")) return;
+        packages["node_modules/top"] = { version: "1.1.0", dependencies: { mid: "1.1.0" } };
+        packages["node_modules/mid"] = { version: "1.1.0", dependencies: { left: "2.1.0" } };
+        packages["node_modules/left"] = { version: "2.1.0" };
+      }
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(calls).toEqual([
+      ["left", "mid"],
+      ["left", "mid", "top"],
+    ]);
+    expect(res.applied).toHaveLength(1);
+    expect(res.moved.map((m) => [m.name, m.from, m.to])).toEqual([
+      ["mid", ["1.0.0"], ["1.1.0"]],
+      ["top", ["1.0.0"], ["1.1.0"]],
+    ]);
+  });
+
+  it("names the parent that holds the old version back, and undoes what it tried", async () => {
+    const { project: p, files } = project(
+      {
+        "": { dependencies: { a: "^1.0.0" } },
+        "node_modules/a": { version: "1.0.0", dependencies: { left: "2.0.0" } },
+        "node_modules/left": { version: "2.0.0" },
+      },
+      (packages) => void (packages["node_modules/a"].version = "1.0.9")
+    );
+    const before = files.get("package-lock.json");
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.applied).toEqual([]);
+    expect(res.skipped[0].reason).toEqual({ kind: "held", by: ["a@1.0.9"] });
+    expect(files.get("package-lock.json")).toBe(before);
+  });
+
+  it("refuses a new major version, also when a wide requirement allows it", async () => {
+    const { project: p, files } = project(
+      { "": { dependencies: { left: ">=2" } }, "node_modules/left": { version: "2.0.0" } },
+      (packages) => void (packages["node_modules/left"].version = "3.0.0")
+    );
+    const before = files.get("package-lock.json");
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.skipped[0].reason).toEqual({ kind: "major", name: "left" });
+    expect(files.get("package-lock.json")).toBe(before);
+  });
+
+  it("does not count a newer version that is still older than the fix", async () => {
+    const { project: p } = project(
+      { "": { dependencies: { left: "^2.0.0" } }, "node_modules/left": { version: "2.0.0" } },
+      (packages) => void (packages["node_modules/left"].version = "2.0.5")
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.applied).toEqual([]);
+    expect(res.skipped[0].reason.kind).toBe("held");
+  });
+
+  it("keeps the other packages' updates when npm fails on one, and stops when time is up", async () => {
+    const packages = {
+      "": { dependencies: { bad: "^1.0.0", left: "^2.0.0", late: "^1.0.0" } },
+      "node_modules/bad": { version: "1.0.0" },
+      "node_modules/left": { version: "2.0.0" },
+      "node_modules/late": { version: "1.0.0" },
+    };
+    const { project: p } = project(packages, (lock, names) => {
+      if (names.includes("bad")) throw new Error("ERESOLVE");
+      lock["node_modules/left"].version = "2.1.0";
+    });
+    let asked = 0;
+    const res = await applyFixes(
+      p,
+      [fix("bad", "1.0.0", "1.0.1"), fix("left", "2.0.0", "2.1.0"), fix("late", "1.0.0", "1.0.1")],
+      () => ++asked <= 2
+    );
+    expect(res.applied.map((a) => a.fix.package)).toEqual(["left"]);
+    expect(res.skipped.map((s) => s.reason)).toEqual([
+      { kind: "npm", message: "ERESOLVE" },
+      { kind: "time" },
+    ]);
+  });
+
+  it("leaves a requirement without a version to people", async () => {
+    const { project: p } = project(
+      {
+        "": { dependencies: { left: "github:acme/left" } },
+        "node_modules/left": { version: "2.0.0" },
+      },
+      () => {}
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.skipped[0].reason).toEqual({ kind: "manifest", spec: "github:acme/left" });
+  });
+});
+
+describe("the lockfile", () => {
+  const lock = {
+    packages: {
+      "": { dependencies: { a: "^1.0.0" } },
+      "apps/web": { devDependencies: { left: "^2.0.0" } },
+      "apps/web/node_modules/left": { version: "2.0.0" },
+      "node_modules/a": { version: "1.0.0", dependencies: { left: "^1.0.0" } },
+      "node_modules/a/node_modules/left": { version: "1.0.0" },
+      "node_modules/left": { version: "3.0.0" },
+    } as Record<string, LockEntry>,
+  };
+
+  it("finds each package's own copy", () => {
+    expect(resolveFrom(lock, "node_modules/a", "left")).toBe("node_modules/a/node_modules/left");
+    expect(resolveFrom(lock, "apps/web", "left")).toBe("apps/web/node_modules/left");
+    expect(resolveFrom(lock, "", "left")).toBe("node_modules/left");
+    expect(dependentsOf(lock, "apps/web/node_modules/left").map((d) => d.path)).toEqual([
+      "apps/web",
+    ]);
+    expect(dependentsOf(lock, "node_modules/left")).toEqual([]);
+  });
+
+  it("reads requirements, aliases included", () => {
+    expect(accepts("^2.0.0", "2.1.0")).toBe(true);
+    expect(accepts("npm:left@~2.0.0", "2.1.0")).toBe(false);
+    expect(accepts("npm:@acme/left@^2.0.0", "2.1.0")).toBe(true);
+    expect(accepts("github:acme/left", "2.1.0")).toBe(false);
+    expect(parseLock('{"lockfileVersion":1,"dependencies":{}}')).toBeNull();
+  });
+});
+
+describe("package.json", () => {
+  it("raises exact, caret, tilde and alias requirements only", () => {
+    expect(
+      ["1.0.0", "^1.0.0", "~1.0.0", "=1.0.0", "npm:@x/y@^1.0.0"].map((s) => raisedSpec(s, "1.2.0"))
+    ).toEqual(["1.2.0", "^1.2.0", "~1.2.0", "=1.2.0", "npm:@x/y@^1.2.0"]);
+    expect(
+      [">=1 <1.2", "1.x", "latest", "file:../y", "^1.0.0 || ^2.0.0"].map((s) =>
+        raisedSpec(s, "1.2.0")
+      )
+    ).toEqual([null, null, null, null, null]);
+  });
+
+  it("changes one line of one section and keeps the rest byte for byte", () => {
+    const text =
+      '{\n\t"overrides": { "a.b": "1.0.0" },\n\t"dependencies": {\n\t\t"a.b": "1.0.0",\n\t\t"axb": "1.0.0"\n\t},\n\t"devDependencies": { "a.b": "1.0.0" }\n}\n';
+    expect(replaceSpec(text, "dependencies", "a.b", "1.0.0", "1.0.1")).toBe(
+      text.replace('\t\t"a.b": "1.0.0"', '\t\t"a.b": "1.0.1"')
+    );
+    expect(replaceSpec(text, "optionalDependencies", "a.b", "1.0.0", "1.0.1")).toBeNull();
+  });
+});

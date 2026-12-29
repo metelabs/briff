@@ -1,14 +1,14 @@
 import { WORKFLOW_PATH } from "./actions";
 
-import { LOCKFILES, lockfileKind, SKIP_DIRS } from "./discover";
+import { isReached, MAX_DEPTH } from "./dirs";
+import { LOCKFILES, lockfileKind } from "./discover";
 import { RUNTIME_FILE_NAMES, runtimeFileKind } from "./runtimes";
 
 // The exact set of files the scanner reads, as a pure test on a repo-relative path. The
 // CLI's directory walk and the GitHub App's tree filter both follow it, so the App fetches
 // only these blobs and nothing else (docs/GITHUB-APP.md, "What Briff reads").
 
-/** Directory levels the walk descends below the root (`discoverRepos` default). */
-export const MAX_DEPTH = 6;
+export { MAX_DEPTH };
 
 /** A lockfile, a manifest or a runtime file (version files, Dockerfiles, compose files). */
 export function isScannedFileName(name: string): boolean {
@@ -29,8 +29,7 @@ export function isScannedPath(relPath: string, maxDepth = MAX_DEPTH): boolean {
   if (WORKFLOW_PATH.test(relPath)) return true;
   const parts = relPath.split("/");
   const name = parts.pop() ?? "";
-  if (parts.length > maxDepth || !isScannedFileName(name)) return false;
-  return parts.every((dir) => dir.length > 0 && !dir.startsWith(".") && !SKIP_DIRS.has(dir));
+  return isScannedFileName(name) && isReached(parts, maxDepth);
 }
 
 /**
