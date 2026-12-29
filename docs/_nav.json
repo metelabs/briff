@@ -53,6 +53,15 @@
           ]
         },
         {
+          "slug": "getting-started/fix-pull-requests",
+          "title": "Fix pull requests",
+          "parts": [
+            {
+              "file": "docs/getting-started/fix-pull-requests.md"
+            }
+          ]
+        },
+        {
           "slug": "getting-started/coding-agents",
           "title": "Coding agents (MCP)",
           "parts": [

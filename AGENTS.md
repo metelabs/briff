@@ -189,7 +189,9 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   line and a pull request. Briff itself never gets write access to a repo. The action keeps an update only when the
   lockfile shows it worked, no package it asked for or the project names left its release line, and no new required-peer conflict (optional peers are left out on purpose) appeared; it runs npm with `--package-lock-only
 --ignore-scripts` and without its tokens, never overwrites someone's commit and never re-proposes a closed update.
-  Users pin the tag `fix-v1`: a change that breaks its inputs or the plan's format needs a new tag and `version`.
+  Users pin the tag `fix-v1`, which the maintainer moves
+  by hand to a commit on main once a change was tried on a real repo; a change that breaks its inputs or the plan's
+  format needs a new tag and `version`.
 - Mutations from the UI are Server Actions; route handlers only for external callers
   (`/api/scan`, `/api/mcp`, `/api/fixes`, `/api/health`, auth, the Paddle webhook) and the export downloads (`/api/export`, `/api/export/audit`).
 - Billing (docs/BILLING.md, hosted only): `Org.plan` is written only by the billing module
