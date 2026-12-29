@@ -137,6 +137,45 @@ describe("applyFixes", () => {
     expect(files.get("package-lock.json")).toBe(before);
   });
 
+  const nested = (): Record<string, LockEntry> => ({
+    "": { dependencies: { a: "^1.0.0", b: "^1.0.0" } },
+    "node_modules/a": { version: "1.0.0", dependencies: { left: ">=1" } },
+    "node_modules/a/node_modules/left": { version: "1.0.0" },
+    "node_modules/b": { version: "1.0.0", dependencies: { left: "*" } },
+    "node_modules/left": { version: "2.0.0" },
+  });
+
+  it("refuses to hand a package the other major version that is installed already", async () => {
+    const { project: p } = project(
+      nested(),
+      (packages) => void delete packages["node_modules/a/node_modules/left"]
+    );
+    const res = await applyFixes(p, [fix("left", "1.0.0", "1.1.0")]);
+    expect(res.applied).toEqual([]);
+    expect(res.skipped[0].reason).toEqual({ kind: "major", name: "left" });
+  });
+
+  it("lets an updated package ask for the other major version itself", async () => {
+    const { project: p } = project(nested(), (packages) => {
+      delete packages["node_modules/a/node_modules/left"];
+      packages["node_modules/a"] = { version: "1.1.0", dependencies: { left: "^2.0.0" } };
+    });
+    const res = await applyFixes(p, [fix("left", "1.0.0", "1.1.0")]);
+    expect(res.applied).toHaveLength(1);
+  });
+
+  it("does not take an older copy that was there already for the fix", async () => {
+    const packages = nested();
+    packages["node_modules/left"].version = "1.0.5";
+    const { project: p } = project(
+      packages,
+      (lock) => void delete lock["node_modules/a/node_modules/left"]
+    );
+    const res = await applyFixes(p, [fix("left", "1.0.0", "1.1.0")]);
+    expect(res.applied).toEqual([]);
+    expect(res.skipped).toHaveLength(1);
+  });
+
   it("refuses a new major version of another package the project asks for", async () => {
     const { project: p } = project(
       {

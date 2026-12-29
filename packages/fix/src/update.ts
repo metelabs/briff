@@ -9,6 +9,7 @@ import {
   lineOf,
   parseLock,
   peerConflicts,
+  type Dependent,
   type Installed,
   type Lock,
 } from "./lock";
@@ -79,6 +80,43 @@ function readLock(project: Project): Lock {
 const linesOf = (lock: Lock, name: string): Set<string> =>
   new Set(installsOf(lock, name).map((i) => lineOf(i.version)));
 
+/**
+ * Which versions of `name` each package that needs it got. An update can move a package to another
+ * folder, so one that is not at its old path is looked up by its name.
+ */
+function versionsUsed(lock: Lock, name: string): (dependent: Dependent) => ReadonlySet<string> {
+  const used = new Map<string, Set<string>>();
+  const add = (key: string, version: string) =>
+    used.set(key, (used.get(key) ?? new Set()).add(version));
+  for (const install of installsOf(lock, name)) {
+    for (const { path, folder } of dependentsOf(lock, install.path)) {
+      add(`path ${path}`, install.version);
+      if (folder !== null) add(`name ${folder}`, install.version);
+    }
+  }
+  return ({ path, folder }) => used.get(`path ${path}`) ?? used.get(`name ${folder}`) ?? new Set();
+}
+
+/** Whether a package that could have stayed on its release line of `name` was given another one. */
+function crossedLine(before: Lock, after: Lock, name: string, targets: readonly string[]): boolean {
+  const usedBefore = versionsUsed(before, name);
+  return installsOf(after, name).some((install) =>
+    dependentsOf(after, install.path).some((dependent) => {
+      const old = [...usedBefore(dependent)];
+      const line = lineOf(install.version);
+      return (
+        old.length > 0 &&
+        !old.some((version) => lineOf(version) === line) &&
+        // An updated package that now asks for the other line made that choice itself.
+        [...old, ...targets].some(
+          (version) =>
+            old.some((o) => lineOf(o) === lineOf(version)) && accepts(dependent.spec, version)
+        )
+      );
+    })
+  );
+}
+
 interface Open {
   fix: PlannedFix;
   install: Installed;
@@ -88,13 +126,20 @@ interface Open {
 function openFixes(lock: Lock, before: Lock, fixes: readonly PlannedFix[]): Open[] {
   return fixes.flatMap((fix) => {
     const known = new Set(installsOf(before, fix.package).map((i) => i.version));
+    const used = versionsUsed(before, fix.package);
+    /** An older copy that was there already is no fix for a package that used the vulnerable one. */
+    const replaced = (install: Installed) =>
+      dependentsOf(lock, install.path).some((dependent) => {
+        const old = used(dependent);
+        return old.has(fix.installed) && !old.has(install.version);
+      });
     return installsOf(lock, fix.package)
       .filter(
         (i) =>
           i.version === fix.installed ||
-          (!known.has(i.version) &&
-            lineOf(i.version) === lineOf(fix.installed) &&
-            semver.lt(i.version, fix.target))
+          (lineOf(i.version) === lineOf(fix.installed) &&
+            semver.lt(i.version, fix.target) &&
+            (!known.has(i.version) || replaced(i)))
       )
       .map((install) => ({ fix, install }));
   });
@@ -169,6 +214,8 @@ async function updatePackage(
   // A wide requirement (`>=1`) lets npm go to a new major version: not in a security update.
   for (const [name, known] of lines) {
     if ([...linesOf(lock, name)].some((line) => !known.has(line))) return { kind: "major", name };
+    const targets = fixes.filter((f) => f.package === name).map((f) => f.target);
+    if (crossedLine(before, lock, name, targets)) return { kind: "major", name };
   }
   // Nor may npm move another package the project asks for itself. What an updated package brings
   // along for its own use is that package's choice.

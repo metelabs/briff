@@ -2724,11 +2724,40 @@ function readLock(project) {
   return lock;
 }
 var linesOf = (lock, name) => new Set(installsOf(lock, name).map((i) => lineOf(i.version)));
+function versionsUsed(lock, name) {
+  const used = /* @__PURE__ */ new Map();
+  const add = (key, version2) => used.set(key, (used.get(key) ?? /* @__PURE__ */ new Set()).add(version2));
+  for (const install of installsOf(lock, name)) {
+    for (const { path: path2, folder } of dependentsOf(lock, install.path)) {
+      add(`path ${path2}`, install.version);
+      if (folder !== null) add(`name ${folder}`, install.version);
+    }
+  }
+  return ({ path: path2, folder }) => used.get(`path ${path2}`) ?? used.get(`name ${folder}`) ?? /* @__PURE__ */ new Set();
+}
+function crossedLine(before, after, name, targets) {
+  const usedBefore = versionsUsed(before, name);
+  return installsOf(after, name).some(
+    (install) => dependentsOf(after, install.path).some((dependent) => {
+      const old = [...usedBefore(dependent)];
+      const line = lineOf(install.version);
+      return old.length > 0 && !old.some((version2) => lineOf(version2) === line) && // An updated package that now asks for the other line made that choice itself.
+      [...old, ...targets].some(
+        (version2) => old.some((o) => lineOf(o) === lineOf(version2)) && accepts(dependent.spec, version2)
+      );
+    })
+  );
+}
 function openFixes(lock, before, fixes) {
   return fixes.flatMap((fix) => {
     const known = new Set(installsOf(before, fix.package).map((i) => i.version));
+    const used = versionsUsed(before, fix.package);
+    const replaced = (install) => dependentsOf(lock, install.path).some((dependent) => {
+      const old = used(dependent);
+      return old.has(fix.installed) && !old.has(install.version);
+    });
     return installsOf(lock, fix.package).filter(
-      (i) => i.version === fix.installed || !known.has(i.version) && lineOf(i.version) === lineOf(fix.installed) && import_semver4.default.lt(i.version, fix.target)
+      (i) => i.version === fix.installed || lineOf(i.version) === lineOf(fix.installed) && import_semver4.default.lt(i.version, fix.target) && (!known.has(i.version) || replaced(i))
     ).map((install) => ({ fix, install }));
   });
 }
@@ -2788,6 +2817,8 @@ async function updatePackage(project, fixes) {
   if (openFixes(lock, before, fixes).length > 0) return { kind: "held", by: [...holders].sort() };
   for (const [name, known2] of lines) {
     if ([...linesOf(lock, name)].some((line) => !known2.has(line))) return { kind: "major", name };
+    const targets = fixes.filter((f) => f.package === name).map((f) => f.target);
+    if (crossedLine(before, lock, name, targets)) return { kind: "major", name };
   }
   const direct = directLines(before);
   for (const [key, { name, line }] of directLines(lock)) {
