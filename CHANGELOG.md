@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/metelabs/briff/compare/0.17.2...0.18.0) (2026-12-29)
+
+
+### Features
+
+* **fix:** open pull requests with the npm fixes Briff found ([#125](https://github.com/metelabs/briff/issues/125)) ([fbcf4de](https://github.com/metelabs/briff/commit/fbcf4def51b226148af202d21a10f109433055c8))
+
 ## [0.17.2](https://github.com/metelabs/briff/compare/0.17.1...0.17.2) (2026-12-29)
 
 
