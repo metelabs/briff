@@ -10,7 +10,7 @@ repository it runs in. Setup, limits and troubleshooting:
 - It lets npm rewrite `package-lock.json` (`npm update --package-lock-only --ignore-scripts`), and raises a pinned version in
   `package.json` when that is the only way. npm asks your registry; no package is installed and no script runs. npm
   gets neither token.
-- It checks the result: the vulnerable version is gone, and no updated package left its release line. An update that
+- It checks the result: the vulnerable version is gone, no package it updates or your `package.json` names left its release line, and no package now misses the peer version it needs. An update that
   fails this is undone and listed with the reason.
 - It commits through GitHub's API to `briff/security-updates`, never to another branch, and refuses to run for any ref but the
   default branch.

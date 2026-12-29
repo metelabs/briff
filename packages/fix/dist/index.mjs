@@ -2257,23 +2257,27 @@ var GitHubError = class extends Error {
 };
 var TRIES = 3;
 var GitHub = class {
-  constructor(api, repo, token, fetcher = fetch, pause = (ms) => new Promise((done) => setTimeout(done, ms))) {
+  constructor(api, graphql, repo, token, fetcher = fetch, pause = (ms) => new Promise((done) => setTimeout(done, ms))) {
     this.api = api;
+    this.graphql = graphql;
     this.repo = repo;
     this.token = token;
     this.fetcher = fetcher;
     this.pause = pause;
   }
+  headers() {
+    return {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${this.token}`,
+      "user-agent": "briff-fix",
+      "x-github-api-version": "2022-11-28"
+    };
+  }
   async call(method, path2, body) {
     for (let attempt = 1; ; attempt++) {
       const res = await this.fetcher(`${this.api}/repos/${this.repo}${path2}`, {
         method,
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${this.token}`,
-          "user-agent": "briff-fix",
-          "x-github-api-version": "2022-11-28"
-        },
+        headers: this.headers(),
         body: body === void 0 ? void 0 : JSON.stringify(body),
         signal: AbortSignal.timeout(3e4)
       });
@@ -2334,12 +2338,35 @@ var GitHub = class {
     });
     return commit.sha;
   }
-  async setBranch(branch, sha, exists) {
-    if (exists) await this.call("PATCH", `/git/refs/heads/${branch}`, { sha, force: true });
-    else await this.call("POST", "/git/refs", { ref: `refs/heads/${branch}`, sha });
-  }
-  async deleteBranch(branch) {
-    await this.call("DELETE", `/git/refs/heads/${branch}`);
+  /**
+   * Moves the branch from `from` to `to` (null: it does not exist), or fails when it is somewhere
+   * else by now: a commit pushed in the meantime is never overwritten. REST has no such check.
+   */
+  async moveBranch(branch, from, to) {
+    const { node_id: repositoryId } = await this.call("GET", "");
+    const none = "0".repeat(40);
+    const update = {
+      name: `refs/heads/${branch}`,
+      beforeOid: from ?? none,
+      afterOid: to ?? none,
+      force: true
+    };
+    const res = await this.fetcher(this.graphql, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({
+        query: "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }",
+        variables: { input: { repositoryId, refUpdates: [update] } }
+      }),
+      signal: AbortSignal.timeout(3e4)
+    });
+    const answer = await res.json().catch(() => ({}));
+    const problem = answer.errors?.[0]?.message ?? (res.ok ? null : answer.message);
+    if (!res.ok || problem)
+      throw new GitHubError(
+        res.status,
+        `GitHub did not move the branch ${branch}: ${problem ?? "no reason given"}`
+      );
   }
   openPull(title, body, head, base) {
     return this.call("POST", "/pulls", { title, body, head, base });
@@ -2499,12 +2526,13 @@ function resolveFrom(lock, from, folder) {
   }
 }
 var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+var INSTALLED_SECTIONS = ["dependencies", "optionalDependencies", "peerDependencies"];
 function dependentsOf(lock, target) {
   const wanted = folderOf(target);
   if (!wanted) return [];
   return Object.entries(lock.packages).flatMap(([path2, entry]) => {
     const folder = folderOf(path2);
-    const sections = folder === null ? SECTIONS : SECTIONS.filter((s) => s !== "devDependencies");
+    const sections = folder === null ? SECTIONS : INSTALLED_SECTIONS;
     return sections.flatMap((section) => {
       const spec = entry[section]?.[wanted];
       return spec !== void 0 && resolveFrom(lock, path2, wanted) === target ? [{ path: path2, folder, section, spec }] : [];
@@ -2519,6 +2547,30 @@ function lineOf(version2) {
   const v = import_semver2.default.parse(version2);
   if (!v) return version2;
   return v.major === 0 ? `0.${v.minor}` : String(v.major);
+}
+function peerConflicts(lock) {
+  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
+    const folder = folderOf(path2);
+    if (!folder) return [];
+    return Object.entries(entry.peerDependencies ?? {}).flatMap(([peer, spec]) => {
+      if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
+      const at = resolveFrom(lock, path2, peer);
+      const version2 = at ? lock.packages[at].version : void 0;
+      return version2 && import_semver2.default.validRange(spec) && !import_semver2.default.satisfies(version2, spec) ? [{ name: entry.name ?? folder, peer, spec }] : [];
+    });
+  });
+}
+function directLines(lock) {
+  const lines = /* @__PURE__ */ new Map();
+  for (const [path2, entry] of Object.entries(lock.packages)) {
+    if (folderOf(path2) !== null) continue;
+    for (const name of SECTIONS.flatMap((s) => Object.keys(entry[s] ?? {}))) {
+      const at = resolveFrom(lock, path2, name);
+      const version2 = at ? lock.packages[at].version : void 0;
+      if (version2) lines.set(`${path2}\0${name}`, { name, line: lineOf(version2) });
+    }
+  }
+  return lines;
 }
 
 // packages/fix/src/report.ts
@@ -2541,6 +2593,8 @@ function reasonText(reason) {
       return reason.by.length > 0 ? `held back by ${reason.by.slice(0, 3).map(code).join(", ")}, and no version npm may pick accepts the fix` : "npm kept the old version";
     case "major":
       return `npm would move ${code(reason.name)} to another major version`;
+    case "peer":
+      return `${code(reason.name)} would then need ${code(`${reason.peer}@${reason.spec}`)}; update them together by hand`;
     case "npm":
       return `npm could not do it: ${code(reason.message)}`;
     case "time":
@@ -2567,6 +2621,11 @@ function pullRequestBody(projects, manual, otherPackages, maxRows = MAX_ROWS) {
     ...projects.flatMap(
       (p) => p.skipped.map(
         ({ fix, reason }) => `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: ${reasonText(reason)}. ${why(fix.advisories)}`
+      )
+    ),
+    ...projects.flatMap(
+      (p) => p.declined.map(
+        (fix) => `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: its pull request was closed without merging. ${why(fix.advisories)}`
       )
     ),
     ...manual.map(
@@ -2686,6 +2745,7 @@ async function updatePackage(project, fixes) {
           holders.add(`${name ?? dependent.folder}@${version2}`);
           continue;
         }
+        if (dependent.section === "peerDependencies") continue;
         const file = manifestOf(dependent.path);
         const spec = raisedSpec(dependent.spec, fix.target);
         const next = spec && replaceSpec(project.read(file), dependent.section, install.folder, dependent.spec, spec);
@@ -2712,9 +2772,16 @@ async function updatePackage(project, fixes) {
     lock = readLock(project);
   }
   if (openFixes(lock, before, fixes).length > 0) return { kind: "held", by: [...holders].sort() };
-  for (const [name, known] of lines) {
-    if ([...linesOf(lock, name)].some((line) => !known.has(line))) return { kind: "major", name };
+  for (const [name, known2] of lines) {
+    if ([...linesOf(lock, name)].some((line) => !known2.has(line))) return { kind: "major", name };
   }
+  const direct = directLines(before);
+  for (const [key, { name, line }] of directLines(lock)) {
+    if ((direct.get(key)?.line ?? line) !== line) return { kind: "major", name };
+  }
+  const known = new Set(peerConflicts(before).map((c) => `${c.name}\0${c.peer}`));
+  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.name}\0${c.peer}`));
+  if (conflict) return { kind: "peer", ...conflict };
   return null;
 }
 function byVersion(a, b) {
@@ -2781,7 +2848,7 @@ var blobSha = (text) => {
   const bytes = Buffer.from(text, "utf8");
   return createHash2("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 };
-async function updateProjects(workspace, plan, now) {
+async function updateProjects(workspace, plan, refused, now) {
   const until = now() + UPDATE_MS;
   const touched = /* @__PURE__ */ new Map();
   const read = (path2) => workspace.read(path2);
@@ -2809,7 +2876,15 @@ async function updateProjects(workspace, plan, now) {
       write: (file, content) => write(within(dir, file), content),
       npmUpdate: (names) => workspace.npmUpdate(dir, names)
     };
-    projects.push({ dir, ...await applyFixes(project, plan.fixes, () => now() < until) });
+    const declined = plan.fixes.filter(
+      (fix) => refused.has(fixKey(dir, fix)) && installsOf(lock, fix.package).some((i) => i.version === fix.installed)
+    );
+    const wanted = plan.fixes.filter((fix) => !refused.has(fixKey(dir, fix)));
+    projects.push({
+      dir,
+      declined,
+      ...await applyFixes(project, wanted, () => now() < until)
+    });
   }
   const files = [...touched].flatMap(([path2, before]) => {
     const text = read(path2);
@@ -2826,50 +2901,46 @@ async function run(plan, workspace, github, options, now = Date.now) {
   if (!plan.watched) return say(`Briff does not check ${plan.repo}: add it to a stream first.`);
   if (!workspace.files.some((f) => lockDir(f) !== null))
     return say("No package-lock.json here. briff-fix updates npm projects only.");
-  const { projects, manual, files, old } = await updateProjects(workspace, plan, now);
+  const [open] = await github.pulls("open", BRANCH, options.base);
+  const head = await github.branchHead(BRANCH);
+  const last = head ? await github.commit(head) : null;
+  if (last && !last.message.trimEnd().endsWith(TRAILER))
+    return say(
+      open ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.` : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
+      "",
+      open ?? null
+    );
+  const refused = new Set(
+    (await github.pulls("closed", BRANCH, options.base)).filter((p) => p.merged_at === null).flatMap((p) => markedKeys(p.body) ?? [])
+  );
+  const { projects, manual, files, old } = await updateProjects(workspace, plan, refused, now);
   const notes = old.map(
     (path2) => `
 
 \`${path2}\` was written by npm 6 or older; npm 7 or newer can update it.`
   );
   const text = (rows) => pullRequestBody(projects, manual, plan.otherPackages, rows) + notes.join("");
-  const waiting = projects.some((p) => p.skipped.length > 0) || manual.length > 0;
+  const waiting = projects.some((p) => p.skipped.length + p.declined.length > 0) || manual.length > 0;
   const keys = keysOf(projects);
   const counted = `${keys.length} ${keys.length === 1 ? "update" : "updates"}`;
   const details = keys.length > 0 || waiting ? text(Infinity) : "";
   if (options.dryRun)
     return say(`Dry run: ${counted} would be proposed. Nothing was changed.`, details);
-  const [open] = await github.pulls("open", BRANCH, options.base);
-  const head = await github.branchHead(BRANCH);
-  const last = head ? await github.commit(head) : null;
-  const theirs = last !== null && !last.message.trimEnd().endsWith(TRAILER);
-  if (theirs)
-    return say(
-      open ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.` : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
-      details,
-      open ?? null
-    );
   if (keys.length === 0 || files.length === 0) {
-    if (projects.some((p) => p.skipped.length > 0))
+    const proposed = markedKeys(open?.body) ?? [];
+    const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
+    if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)
       return say(
-        manual.length > 0 ? "Nothing to update automatically." : "Nothing to update.",
+        projects.some((p) => p.declined.length > 0) ? "These updates were closed without merging, so they are not proposed again." : manual.length > 0 ? "Nothing to update automatically." : "Nothing to update.",
         details
       );
     await github.updatePull(open.number, { body: "These packages are no longer vulnerable here." });
     await github.comment(open.number, "Closed by briff-fix: nothing is left to update.");
     await github.updatePull(open.number, { state: "closed" });
-    await github.deleteBranch(BRANCH);
+    await github.moveBranch(BRANCH, head, null);
     return say(`Closed #${open.number}: nothing is left to update.`, details);
-  }
-  if (!open) {
-    const refused = (await github.pulls("closed", BRANCH, options.base)).filter((p) => p.merged_at === null).flatMap((p) => markedKeys(p.body) ?? []);
-    if (keys.every((key) => refused.includes(key)))
-      return say(
-        "These updates were closed without merging, so they are not proposed again.",
-        details
-      );
   }
   const body = `${text()}
 
@@ -2890,7 +2961,7 @@ Security updates found by Briff: ${keys.length}.
 
 ${TRAILER}`
     );
-    await github.setBranch(BRANCH, commit, head !== null);
+    await github.moveBranch(BRANCH, head, commit);
   }
   if (!open) {
     const made = await github.openPull(options.title, body, BRANCH, options.base);
@@ -2974,6 +3045,7 @@ async function main() {
     workspace,
     new GitHub(
       process.env.GITHUB_API_URL ?? "https://api.github.com",
+      process.env.GITHUB_GRAPHQL_URL ?? "https://api.github.com/graphql",
       process.env.GITHUB_REPOSITORY ?? "",
       input("github-token")
     ),

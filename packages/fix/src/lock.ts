@@ -11,6 +11,7 @@ export interface LockEntry {
   devDependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
   peerDependencies?: Record<string, string>;
+  peerDependenciesMeta?: Record<string, { optional?: boolean }>;
 }
 
 export interface Lock {
@@ -63,12 +64,13 @@ export function resolveFrom(lock: Lock, from: string, folder: string): string | 
 
 const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 export type Section = (typeof SECTIONS)[number];
+const INSTALLED_SECTIONS = ["dependencies", "optionalDependencies", "peerDependencies"] as const;
 
 export interface Dependent {
   path: string;
   /** Null for a package.json of this project; else the folder of the package that asks. */
   folder: string | null;
-  section: Section;
+  section: Section | "peerDependencies";
   spec: string;
 }
 
@@ -78,8 +80,7 @@ export function dependentsOf(lock: Lock, target: string): Dependent[] {
   if (!wanted) return [];
   return Object.entries(lock.packages).flatMap(([path, entry]) => {
     const folder = folderOf(path);
-    // Development dependencies count only for the project's own package.json files.
-    const sections = folder === null ? SECTIONS : SECTIONS.filter((s) => s !== "devDependencies");
+    const sections = folder === null ? SECTIONS : INSTALLED_SECTIONS;
     return sections.flatMap((section) => {
       const spec = entry[section]?.[wanted];
       return spec !== undefined && resolveFrom(lock, path, wanted) === target
@@ -100,4 +101,41 @@ export function lineOf(version: string): string {
   const v = semver.parse(version);
   if (!v) return version;
   return v.major === 0 ? `0.${v.minor}` : String(v.major);
+}
+
+export interface PeerConflict {
+  /** The package that asks, and what it asks for. */
+  name: string;
+  peer: string;
+  spec: string;
+}
+
+/** Installed packages next to a version they say they do not work with. */
+export function peerConflicts(lock: Lock): PeerConflict[] {
+  return Object.entries(lock.packages).flatMap(([path, entry]) => {
+    const folder = folderOf(path);
+    if (!folder) return [];
+    return Object.entries(entry.peerDependencies ?? {}).flatMap(([peer, spec]) => {
+      if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
+      const at = resolveFrom(lock, path, peer);
+      const version = at ? lock.packages[at].version : undefined;
+      return version && semver.validRange(spec) && !semver.satisfies(version, spec)
+        ? [{ name: entry.name ?? folder, peer, spec }]
+        : [];
+    });
+  });
+}
+
+/** The release line of every package the project's own package.json files name, per file. */
+export function directLines(lock: Lock): Map<string, { name: string; line: string }> {
+  const lines = new Map<string, { name: string; line: string }>();
+  for (const [path, entry] of Object.entries(lock.packages)) {
+    if (folderOf(path) !== null) continue;
+    for (const name of SECTIONS.flatMap((s) => Object.keys(entry[s] ?? {}))) {
+      const at = resolveFrom(lock, path, name);
+      const version = at ? lock.packages[at].version : undefined;
+      if (version) lines.set(`${path}\0${name}`, { name, line: lineOf(version) });
+    }
+  }
+  return lines;
 }

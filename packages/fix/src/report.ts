@@ -10,6 +10,8 @@ import type { SkipReason, UpdateResult } from "./update";
 export interface ProjectReport extends UpdateResult {
   /** "" for the repository's root. */
   dir: string;
+  /** Updates someone declined by closing their pull request. */
+  declined: PlannedFix[];
 }
 
 /** GitHub refuses a pull request text over 65,536 characters. */
@@ -39,6 +41,8 @@ function reasonText(reason: SkipReason): string {
         : "npm kept the old version";
     case "major":
       return `npm would move ${code(reason.name)} to another major version`;
+    case "peer":
+      return `${code(reason.name)} would then need ${code(`${reason.peer}@${reason.spec}`)}; update them together by hand`;
     case "npm":
       return `npm could not do it: ${code(reason.message)}`;
     case "time":
@@ -84,6 +88,12 @@ export function pullRequestBody(
       p.skipped.map(
         ({ fix, reason }) =>
           `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: ${reasonText(reason)}. ${why(fix.advisories)}`
+      )
+    ),
+    ...projects.flatMap((p) =>
+      p.declined.map(
+        (fix) =>
+          `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: its pull request was closed without merging. ${why(fix.advisories)}`
       )
     ),
     ...manual.map((m) =>

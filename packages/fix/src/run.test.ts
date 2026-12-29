@@ -58,6 +58,8 @@ interface FakePull {
   merged_at: string | null;
 }
 
+const NONE_SHA = "0".repeat(40);
+
 /** GitHub's side in memory; `writes` lists every call that changed something. */
 function fakeGitHub() {
   const refs = new Map<string, string>();
@@ -67,6 +69,7 @@ function fakeGitHub() {
   const trees = new Map<string, Map<string, string>>([["T0", new Map()]]);
   const pulls: FakePull[] = [];
   const writes: string[] = [];
+  const hooks: { beforeMove?: () => void } = {};
   const blob = async (text: string) => {
     const bytes = new TextEncoder().encode(
       `blob ${new TextEncoder().encode(text).length}\0${text}`
@@ -78,8 +81,20 @@ function fakeGitHub() {
     const path = url.pathname.replace("/repos/acme/shop", "");
     const method = init?.method ?? "GET";
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    if (method !== "GET") writes.push(`${method} ${path}`);
     const json = (value: unknown, status = 200) => Response.json(value, { status });
+    if (path === "/graphql") {
+      const [{ name, beforeOid, afterOid }] = body.variables.input.refUpdates;
+      const branch = name.slice("refs/heads/".length);
+      if (hooks.beforeMove) hooks.beforeMove();
+      if ((refs.get(branch) ?? NONE_SHA) !== beforeOid)
+        return json({ errors: [{ message: "ref is not at the expected commit" }] });
+      writes.push(`MOVE ${branch}`);
+      if (afterOid === NONE_SHA) refs.delete(branch);
+      else refs.set(branch, afterOid);
+      return json({ data: {} });
+    }
+    if (method !== "GET") writes.push(`${method} ${path}`);
+    if (path === "") return json({ node_id: "R1" });
     const tail = path.split("/").pop() ?? "";
     if (path.startsWith("/git/ref/heads/")) {
       const sha = refs.get(path.slice("/git/ref/heads/".length));
@@ -99,19 +114,6 @@ function fakeGitHub() {
     if (path.startsWith("/git/commits/")) return json(commits.get(tail));
     if (path.startsWith("/git/trees/"))
       return json({ tree: [...(trees.get(tail) ?? [])].map(([p, sha]) => ({ path: p, sha })) });
-    if (path === "/git/refs") {
-      refs.set(body.ref.slice("refs/heads/".length), body.sha);
-      return json({}, 201);
-    }
-    if (path.startsWith("/git/refs/heads/")) {
-      const name = path.slice("/git/refs/heads/".length);
-      if (method === "DELETE") {
-        refs.delete(name);
-        return new Response(null, { status: 204 });
-      }
-      refs.set(name, body.sha);
-      return json({});
-    }
     if (path === "/pulls" && method === "GET")
       return json(pulls.filter((p) => p.state === url.searchParams.get("state")));
     if (path === "/pulls") {
@@ -129,12 +131,19 @@ function fakeGitHub() {
     Object.assign(pulls[Number(tail) - 1], body);
     return json(pulls[Number(tail) - 1]);
   }) as typeof fetch;
-  const api = new GitHub("https://api.example.com", "acme/shop", "t", fetcher, async () => {});
+  const api = new GitHub(
+    "https://api.example.com",
+    "https://api.example.com/graphql",
+    "acme/shop",
+    "t",
+    fetcher,
+    async () => {}
+  );
   const go = (plan = PLAN, files = workspace()) => {
     writes.length = 0;
     return run(plan, files, api, { base: "main", title: "fix(deps): x", dryRun: false });
   };
-  return { api, go, pulls, refs, commits, writes };
+  return { go, pulls, refs, commits, writes, hooks };
 }
 
 describe("run", () => {
@@ -171,6 +180,39 @@ describe("run", () => {
     expect(gh.writes).toEqual([]);
     const newer = { ...PLAN, fixes: [{ ...PLAN.fixes[0], target: "2.1.1" }] };
     expect((await gh.go(newer, workspace("2.1.1"))).message).toBe("Opened #2 with 1 update.");
+  });
+
+  it("leaves a declined update out of the next pull request, and names it", async () => {
+    const gh = fakeGitHub();
+    await gh.go();
+    gh.pulls[0].state = "closed";
+    const other = { ...PLAN.fixes[0], package: "right", installed: "1.0.0", target: "1.0.1" };
+    const lock = (right: string) =>
+      JSON.stringify({
+        packages: {
+          "": { dependencies: { "@acme/left": "^2.0.0", right: "^1.0.0" } },
+          "node_modules/@acme/left": { version: "2.0.0" },
+          "node_modules/right": { version: right },
+        },
+      });
+    const ws = workspace("", { "package-lock.json": lock("1.0.0") });
+    const asked: string[] = [];
+    ws.npmUpdate = async (_dir, names) => {
+      asked.push(...names);
+      ws.write("package-lock.json", lock("1.0.1"));
+    };
+    const res = await gh.go({ ...PLAN, fixes: [...PLAN.fixes, other] }, ws);
+    expect(res.message).toBe("Opened #2 with 1 update.");
+    expect(asked).toEqual(["right"]);
+    expect(gh.pulls[1].body).toContain("its pull request was closed without merging");
+  });
+
+  it("never overwrites a commit pushed while it was working", async () => {
+    const gh = fakeGitHub();
+    await gh.go();
+    gh.hooks.beforeMove = () => void gh.refs.set(BRANCH, "human");
+    await expect(gh.go(PLAN, workspace("2.2.0"))).rejects.toThrow("did not move the branch");
+    expect(gh.refs.get(BRANCH)).toBe("human");
   });
 
   it("closes the pull request when nothing is left, and proposes a returning update", async () => {

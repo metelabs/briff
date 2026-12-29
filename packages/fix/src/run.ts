@@ -5,7 +5,14 @@ import { isReached } from "@scan/dirs";
 import type { FileChange, GitHub, PullRequest } from "./github";
 import { installsOf, parseLock } from "./lock";
 import type { FixPlan, ManualFix } from "./plan";
-import { keysOf, markedKeys, markerOf, pullRequestBody, type ProjectReport } from "./report";
+import {
+  fixKey,
+  keysOf,
+  markedKeys,
+  markerOf,
+  pullRequestBody,
+  type ProjectReport,
+} from "./report";
 import { applyFixes, type Project } from "./update";
 
 export const BRANCH = "briff/security-updates";
@@ -55,6 +62,7 @@ const blobSha = (text: string): string => {
 async function updateProjects(
   workspace: Workspace,
   plan: FixPlan,
+  refused: ReadonlySet<string>,
   now: () => number
 ): Promise<{ projects: ProjectReport[]; manual: ManualFix[]; files: FileChange[]; old: string[] }> {
   const until = now() + UPDATE_MS;
@@ -84,7 +92,17 @@ async function updateProjects(
       write: (file, content) => write(within(dir, file), content),
       npmUpdate: (names) => workspace.npmUpdate(dir, names),
     };
-    projects.push({ dir, ...(await applyFixes(project, plan.fixes, () => now() < until)) });
+    const declined = plan.fixes.filter(
+      (fix) =>
+        refused.has(fixKey(dir, fix)) &&
+        installsOf(lock, fix.package).some((i) => i.version === fix.installed)
+    );
+    const wanted = plan.fixes.filter((fix) => !refused.has(fixKey(dir, fix)));
+    projects.push({
+      dir,
+      declined,
+      ...(await applyFixes(project, wanted, () => now() < until)),
+    });
   }
   const files = [...touched].flatMap(([path, before]) => {
     const text = read(path);
@@ -109,58 +127,58 @@ export async function run(
   if (!workspace.files.some((f) => lockDir(f) !== null))
     return say("No package-lock.json here. briff-fix updates npm projects only.");
 
-  const { projects, manual, files, old } = await updateProjects(workspace, plan, now);
+  const [open] = await github.pulls("open", BRANCH, options.base);
+  const head = await github.branchHead(BRANCH);
+  const last = head ? await github.commit(head) : null;
+  if (last && !last.message.trimEnd().endsWith(TRAILER))
+    return say(
+      open
+        ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.`
+        : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
+      "",
+      open ?? null
+    );
+  const refused = new Set(
+    (await github.pulls("closed", BRANCH, options.base))
+      .filter((p) => p.merged_at === null)
+      .flatMap((p) => markedKeys(p.body) ?? [])
+  );
+
+  const { projects, manual, files, old } = await updateProjects(workspace, plan, refused, now);
   const notes = old.map(
     (path) => `\n\n\`${path}\` was written by npm 6 or older; npm 7 or newer can update it.`
   );
   const text = (rows?: number) =>
     pullRequestBody(projects, manual, plan.otherPackages, rows) + notes.join("");
-  const waiting = projects.some((p) => p.skipped.length > 0) || manual.length > 0;
+  const waiting =
+    projects.some((p) => p.skipped.length + p.declined.length > 0) || manual.length > 0;
   const keys = keysOf(projects);
   const counted = `${keys.length} ${keys.length === 1 ? "update" : "updates"}`;
   const details = keys.length > 0 || waiting ? text(Infinity) : "";
   if (options.dryRun)
     return say(`Dry run: ${counted} would be proposed. Nothing was changed.`, details);
 
-  const [open] = await github.pulls("open", BRANCH, options.base);
-  const head = await github.branchHead(BRANCH);
-  const last = head ? await github.commit(head) : null;
-  const theirs = last !== null && !last.message.trimEnd().endsWith(TRAILER);
-  if (theirs)
-    return say(
-      open
-        ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.`
-        : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
-      details,
-      open ?? null
-    );
-
   if (keys.length === 0 || files.length === 0) {
     // An update that only failed this time still needs the pull request that has it.
-    if (projects.some((p) => p.skipped.length > 0))
+    const proposed = markedKeys(open?.body) ?? [];
+    const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
+    if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)
       return say(
-        manual.length > 0 ? "Nothing to update automatically." : "Nothing to update.",
+        projects.some((p) => p.declined.length > 0)
+          ? "These updates were closed without merging, so they are not proposed again."
+          : manual.length > 0
+            ? "Nothing to update automatically."
+            : "Nothing to update.",
         details
       );
     // Without its marker, so closing it here is not taken for someone's "no".
     await github.updatePull(open.number, { body: "These packages are no longer vulnerable here." });
     await github.comment(open.number, "Closed by briff-fix: nothing is left to update.");
     await github.updatePull(open.number, { state: "closed" });
-    await github.deleteBranch(BRANCH);
+    await github.moveBranch(BRANCH, head, null);
     return say(`Closed #${open.number}: nothing is left to update.`, details);
-  }
-
-  if (!open) {
-    const refused = (await github.pulls("closed", BRANCH, options.base))
-      .filter((p) => p.merged_at === null)
-      .flatMap((p) => markedKeys(p.body) ?? []);
-    if (keys.every((key) => refused.includes(key)))
-      return say(
-        "These updates were closed without merging, so they are not proposed again.",
-        details
-      );
   }
 
   const body = `${text()}\n\n${markerOf(keys)}`;
@@ -182,7 +200,7 @@ export async function run(
       files,
       `${options.title}\n\nSecurity updates found by Briff: ${keys.length}.\n\n${TRAILER}`
     );
-    await github.setBranch(BRANCH, commit, head !== null);
+    await github.moveBranch(BRANCH, head, commit);
   }
   if (!open) {
     const made = await github.openPull(options.title, body, BRANCH, options.base);

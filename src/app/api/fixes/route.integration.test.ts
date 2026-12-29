@@ -119,7 +119,7 @@ describe.skipIf(!url)("GET /api/fixes against Postgres", () => {
     const upload = await token(orgA, "upload");
     expect((await ask(null, "acme/shop")).status).toBe(401);
     expect((await ask(upload.secret, "acme/shop")).status).toBe(401);
-    await revokeScanToken(db, orgA, read.token.id, "read");
+    await revokeScanToken(db, orgA, read.token.id, new Date());
     expect((await ask(read.secret, "acme/shop")).status).toBe(401);
     // Never a member there.
     const foreign = await token(orgB, "read");

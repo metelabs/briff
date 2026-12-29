@@ -68,6 +68,19 @@ describe("fixPlan", () => {
     ]);
   });
 
+  it("splits a version's advisories into those its line fixes and those it does not", () => {
+    const { fixes, manual } = plan(
+      row("minimatch", ["10.1.1"], [["10.0.0", "10.2.3"]]),
+      row("minimatch", ["10.1.1"], [["7.4.0", "11.0.8"]], { osvId: "GHSA-2" })
+    );
+    expect(fixes.map((f) => [f.target, f.advisories.map((a) => a.id)])).toEqual([
+      ["10.2.3", ["GHSA-1"]],
+    ]);
+    expect(manual.map((m) => [m.reason, m.advisories.map((a) => a.id)])).toEqual([
+      ["no_fix", ["GHSA-2"]],
+    ]);
+  });
+
   it("puts what is used in attacks first and leaves reviewed backlog and other ecosystems out", () => {
     const { fixes, otherPackages } = plan(
       row("a", ["1.0.0"], [["0", "1.0.1"]], { severity: "CRITICAL" }),

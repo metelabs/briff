@@ -1,5 +1,5 @@
 import { isReviewedBacklog, type ReviewableAlert } from "@/pipeline/alert-review";
-import { lineFixes, releaseLine, type RepoFix } from "@/pipeline/fixes";
+import { lineFixes, releaseLine } from "@/pipeline/fixes";
 import { isExploited, severityLabel, severityRank } from "@/security/plan";
 import { affectedInstalls, fixedVersionFor, isMalware, type OsvRange } from "@/sources/osv";
 import {
@@ -26,12 +26,17 @@ export interface FixPlanRow extends ReviewableAlert {
   installedVersions: string[];
 }
 
+interface Found {
+  advisory: PlanAdvisory;
+  /** The version that closes it for this install, on whatever line. */
+  fix: string | null;
+}
+
 interface Install {
   package: string;
   installed: string;
   malware: boolean;
-  advisories: Map<string, PlanAdvisory>;
-  fixes: RepoFix[];
+  found: Map<string, Found>;
 }
 
 const urgency = (list: readonly PlanAdvisory[]): number =>
@@ -69,41 +74,46 @@ export function fixPlan(repo: string, watched: boolean, rows: readonly FixPlanRo
         package: name,
         installed,
         malware: false,
-        advisories: new Map(),
-        fixes: [],
+        found: new Map(),
       };
       entry.malware ||= malware;
-      entry.advisories.set(advisory.osvId, {
-        id: advisory.osvId,
-        severity: severityLabel(advisory.severity),
-        exploited: isExploited(advisory),
+      entry.found.set(advisory.osvId, {
+        advisory: {
+          id: advisory.osvId,
+          severity: severityLabel(advisory.severity),
+          exploited: isExploited(advisory),
+        },
+        fix: fixedVersionFor(ranges, installed),
       });
-      entry.fixes.push({ repo, installed, fix: fixedVersionFor(ranges, installed) });
       installs.set(key, entry);
     }
   }
 
   const fixes: PlannedFix[] = [];
   const manual: ManualFix[] = [];
-  for (const entry of installs.values()) {
-    const same = [...installs.values()].filter((e) => e.package === entry.package && !e.malware);
-    const valid = semver.valid(entry.installed);
+  for (const { package: name, installed, malware, found } of installs.values()) {
+    const line = releaseLine(semver.valid(installed) ?? installed);
+    const onLine = (f: Found) => f.fix !== null && releaseLine(f.fix) === line;
+    const fixable = malware ? [] : [...found.values()].filter(onLine);
     const target =
-      entry.malware || !valid
-        ? null
-        : (lineFixes(
-            null,
-            same.flatMap((e) => e.fixes)
-          )?.find((l) => l.line === releaseLine(valid))?.version ?? null);
-    const item = {
-      package: entry.package,
-      installed: entry.installed,
-      advisories: [...entry.advisories.values()].sort(
-        (a, b) => urgency([b]) - urgency([a]) || a.id.localeCompare(b.id)
-      ),
-    };
-    if (target) fixes.push({ ...item, target });
-    else manual.push({ ...item, reason: entry.malware ? "malware" : "no_fix" });
+      lineFixes(
+        null,
+        fixable.map(({ fix }) => ({ repo, installed, fix }))
+      )?.[0].version ?? null;
+    // An advisory fixed only on a higher line stays open after the update, and is listed as such.
+    const left = target ? [...found.values()].filter((f) => !onLine(f)) : [...found.values()];
+    const sorted = (list: Found[]) =>
+      list
+        .map((f) => f.advisory)
+        .sort((a, b) => urgency([b]) - urgency([a]) || a.id.localeCompare(b.id));
+    if (target) fixes.push({ package: name, installed, target, advisories: sorted(fixable) });
+    if (left.length > 0)
+      manual.push({
+        package: name,
+        installed,
+        reason: malware ? "malware" : "no_fix",
+        advisories: sorted(left),
+      });
   }
   return {
     version: 1,

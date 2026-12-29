@@ -91,6 +91,7 @@ async function main(): Promise<void> {
     workspace,
     new GitHub(
       process.env.GITHUB_API_URL ?? "https://api.github.com",
+      process.env.GITHUB_GRAPHQL_URL ?? "https://api.github.com/graphql",
       process.env.GITHUB_REPOSITORY ?? "",
       input("github-token")
     ),

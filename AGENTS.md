@@ -187,7 +187,7 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
 - briff-fix (`packages/fix`, `/api/fixes`, docs/getting-started/fix-pull-requests.md): the plan (`src/lib/fixes/plan.ts`) names npm versions by
   `lineFixes` only and holds no third-party text; the action (`parsePlan`) checks every name, version and id, as they reach npm's command
   line and a pull request. Briff itself never gets write access to a repo. The action keeps an update only when the
-  lockfile shows it worked and no updated package left its release line; it runs npm with `--package-lock-only
+  lockfile shows it worked, no package it asked for or the project names left its release line, and no new peer conflict appeared; it runs npm with `--package-lock-only
 --ignore-scripts` and without its tokens, never overwrites someone's commit and never re-proposes a closed update.
   Users pin the tag `fix-v1`: a change that breaks its inputs or the plan's format needs a new tag and `version`.
 - Mutations from the UI are Server Actions; route handlers only for external callers

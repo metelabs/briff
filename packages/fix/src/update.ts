@@ -3,10 +3,12 @@ import semver from "semver";
 import {
   accepts,
   dependentsOf,
+  directLines,
   folderOf,
   installsOf,
   lineOf,
   parseLock,
+  peerConflicts,
   type Installed,
   type Lock,
 } from "./lock";
@@ -31,6 +33,8 @@ export type SkipReason =
   | { kind: "held"; by: string[] }
   /** npm would only do it with a new major version of this package. */
   | { kind: "major"; name: string }
+  /** `name` would stand next to a version of `peer` that it does not work with. */
+  | { kind: "peer"; name: string; peer: string; spec: string }
   | { kind: "npm"; message: string }
   | { kind: "time" };
 
@@ -129,6 +133,7 @@ async function updatePackage(
           holders.add(`${name ?? dependent.folder}@${version}`);
           continue;
         }
+        if (dependent.section === "peerDependencies") continue;
         const file = manifestOf(dependent.path);
         const spec = raisedSpec(dependent.spec, fix.target);
         const next =
@@ -165,6 +170,16 @@ async function updatePackage(
   for (const [name, known] of lines) {
     if ([...linesOf(lock, name)].some((line) => !known.has(line))) return { kind: "major", name };
   }
+  // Nor may npm move another package the project asks for itself. What an updated package brings
+  // along for its own use is that package's choice.
+  const direct = directLines(before);
+  for (const [key, { name, line }] of directLines(lock)) {
+    if ((direct.get(key)?.line ?? line) !== line) return { kind: "major", name };
+  }
+  // npm does not enforce these with `legacy-peer-deps`, and package families rely on them.
+  const known = new Set(peerConflicts(before).map((c) => `${c.name}\0${c.peer}`));
+  const conflict = peerConflicts(lock).find((c) => !known.has(`${c.name}\0${c.peer}`));
+  if (conflict) return { kind: "peer", ...conflict };
   return null;
 }
 

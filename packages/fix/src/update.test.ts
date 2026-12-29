@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import { accepts, dependentsOf, parseLock, resolveFrom, type LockEntry } from "./lock";
+import {
+  accepts,
+  dependentsOf,
+  parseLock,
+  peerConflicts,
+  resolveFrom,
+  type LockEntry,
+} from "./lock";
 import { raisedSpec, replaceSpec } from "./manifest";
 import type { PlannedFix } from "./plan";
 import { applyFixes, type Project } from "./update";
@@ -130,6 +137,64 @@ describe("applyFixes", () => {
     expect(files.get("package-lock.json")).toBe(before);
   });
 
+  it("refuses a new major version of another package the project asks for", async () => {
+    const { project: p } = project(
+      {
+        "": { dependencies: { left: "^2.0.0", other: ">=1" } },
+        "node_modules/left": { version: "2.0.0" },
+        "node_modules/other": { version: "1.0.0" },
+      },
+      (packages) => {
+        packages["node_modules/left"].version = "2.1.0";
+        packages["node_modules/other"].version = "2.0.0";
+      }
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.skipped[0].reason).toEqual({ kind: "major", name: "other" });
+  });
+
+  it("moves a package whose peer requirement pins the old version", async () => {
+    const { project: p, calls } = project(
+      {
+        "": { dependencies: { left: "^2.0.0", plugin: "^2.0.0" } },
+        "node_modules/left": { version: "2.0.0" },
+        "node_modules/plugin": { version: "2.0.0", peerDependencies: { left: "2.0.0" } },
+      },
+      (packages, names) => {
+        if (!names.includes("plugin")) return;
+        packages["node_modules/left"].version = "2.1.0";
+        packages["node_modules/plugin"] = { version: "2.1.0", peerDependencies: { left: "2.1.0" } };
+      }
+    );
+    const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
+    expect(res.applied).toHaveLength(1);
+    expect(calls).toEqual([["left", "plugin"]]);
+  });
+
+  it("does not split a family: a new version whose peer is not there is undone", async () => {
+    const { project: p, files } = project(
+      {
+        "": { dependencies: { core: "3.0.0", ui: "^3.0.0" } },
+        "node_modules/core": { version: "3.0.0" },
+        "node_modules/ui": { version: "3.0.0", peerDependencies: { core: "3.0.0" } },
+      },
+      (packages) =>
+        void (packages["node_modules/ui"] = {
+          version: "3.1.0",
+          peerDependencies: { core: "3.1.0" },
+        })
+    );
+    const before = files.get("package-lock.json");
+    const res = await applyFixes(p, [fix("ui", "3.0.0", "3.1.0")]);
+    expect(res.skipped[0].reason).toEqual({
+      kind: "peer",
+      name: "ui",
+      peer: "core",
+      spec: "3.1.0",
+    });
+    expect(files.get("package-lock.json")).toBe(before);
+  });
+
   it("does not count a newer version that is still older than the fix", async () => {
     const { project: p } = project(
       { "": { dependencies: { left: "^2.0.0" } }, "node_modules/left": { version: "2.0.0" } },
@@ -175,6 +240,17 @@ describe("applyFixes", () => {
     const res = await applyFixes(p, [fix("left", "2.0.0", "2.1.0")]);
     expect(res.skipped[0].reason).toEqual({ kind: "manifest", spec: "github:acme/left" });
   });
+});
+
+it("lets an optional peer be: the package works without it", () => {
+  const helper: LockEntry = { version: "1.0.0", peerDependencies: { left: "^3.0.0" } };
+  const lock = (entry: LockEntry) => ({
+    packages: { "node_modules/helper": entry, "node_modules/left": { version: "2.0.0" } },
+  });
+  expect(peerConflicts(lock(helper))).toEqual([{ name: "helper", peer: "left", spec: "^3.0.0" }]);
+  expect(
+    peerConflicts(lock({ ...helper, peerDependenciesMeta: { left: { optional: true } } }))
+  ).toEqual([]);
 });
 
 describe("the lockfile", () => {

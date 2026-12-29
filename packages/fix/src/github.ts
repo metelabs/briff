@@ -1,4 +1,4 @@
-// The few GitHub REST calls the action makes, with the token its workflow gives it.
+// The few GitHub calls the action makes, with the token its workflow gives it.
 
 export interface PullRequest {
   number: number;
@@ -34,6 +34,7 @@ const TRIES = 3;
 export class GitHub {
   constructor(
     private readonly api: string,
+    private readonly graphql: string,
     private readonly repo: string,
     private readonly token: string,
     private readonly fetcher: typeof fetch = fetch,
@@ -41,16 +42,20 @@ export class GitHub {
       new Promise((done) => setTimeout(done, ms))
   ) {}
 
+  private headers(): Record<string, string> {
+    return {
+      accept: "application/vnd.github+json",
+      authorization: `Bearer ${this.token}`,
+      "user-agent": "briff-fix",
+      "x-github-api-version": "2022-11-28",
+    };
+  }
+
   private async call<T>(method: string, path: string, body?: unknown): Promise<T> {
     for (let attempt = 1; ; attempt++) {
       const res = await this.fetcher(`${this.api}/repos/${this.repo}${path}`, {
         method,
-        headers: {
-          accept: "application/vnd.github+json",
-          authorization: `Bearer ${this.token}`,
-          "user-agent": "briff-fix",
-          "x-github-api-version": "2022-11-28",
-        },
+        headers: this.headers(),
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: AbortSignal.timeout(30_000),
       });
@@ -122,13 +127,39 @@ export class GitHub {
     return commit.sha;
   }
 
-  async setBranch(branch: string, sha: string, exists: boolean): Promise<void> {
-    if (exists) await this.call("PATCH", `/git/refs/heads/${branch}`, { sha, force: true });
-    else await this.call("POST", "/git/refs", { ref: `refs/heads/${branch}`, sha });
-  }
-
-  async deleteBranch(branch: string): Promise<void> {
-    await this.call("DELETE", `/git/refs/heads/${branch}`);
+  /**
+   * Moves the branch from `from` to `to` (null: it does not exist), or fails when it is somewhere
+   * else by now: a commit pushed in the meantime is never overwritten. REST has no such check.
+   */
+  async moveBranch(branch: string, from: string | null, to: string | null): Promise<void> {
+    const { node_id: repositoryId } = await this.call<{ node_id: string }>("GET", "");
+    const none = "0".repeat(40);
+    const update = {
+      name: `refs/heads/${branch}`,
+      beforeOid: from ?? none,
+      afterOid: to ?? none,
+      force: true,
+    };
+    const res = await this.fetcher(this.graphql, {
+      method: "POST",
+      headers: this.headers(),
+      body: JSON.stringify({
+        query:
+          "mutation($input: UpdateRefsInput!) { updateRefs(input: $input) { clientMutationId } }",
+        variables: { input: { repositoryId, refUpdates: [update] } },
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    const answer = (await res.json().catch(() => ({}))) as {
+      message?: string;
+      errors?: { message: string }[];
+    };
+    const problem = answer.errors?.[0]?.message ?? (res.ok ? null : answer.message);
+    if (!res.ok || problem)
+      throw new GitHubError(
+        res.status,
+        `GitHub did not move the branch ${branch}: ${problem ?? "no reason given"}`
+      );
   }
 
   openPull(title: string, body: string, head: string, base: string): Promise<PullRequest> {
