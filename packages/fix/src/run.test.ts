@@ -121,8 +121,12 @@ function fakeGitHub() {
       return json({
         tree: [...(trees.get(tail) ?? [])].map(([p, sha]) => ({ path: p, type: "blob", sha })),
       });
-    if (path === "/pulls" && method === "GET")
-      return json(pulls.filter((p) => p.state === url.searchParams.get("state")));
+    if (path === "/pulls" && method === "GET") {
+      const size = Number(url.searchParams.get("per_page"));
+      const from = (Number(url.searchParams.get("page")) - 1) * size;
+      const found = pulls.filter((p) => p.state === url.searchParams.get("state")).reverse();
+      return json(found.slice(from, from + size));
+    }
     if (path === "/pulls") {
       const number = pulls.length + 1;
       pulls.push({
@@ -185,6 +189,11 @@ describe("run", () => {
     gh.pulls[0].state = "closed";
     expect((await gh.go()).message).toContain("not proposed again");
     expect(gh.writes).toEqual([]);
+    // Also when a hundred later ones were merged.
+    const merged = { ...gh.pulls[0], body: "", merged_at: "2026-01-01" };
+    for (let n = 2; n <= 101; n++) gh.pulls.push({ ...merged, number: n });
+    expect((await gh.go()).message).toContain("not proposed again");
+    gh.pulls.length = 1;
     const newer = { ...PLAN, fixes: [{ ...PLAN.fixes[0], target: "2.1.1" }] };
     expect((await gh.go(newer, workspace("2.1.1"))).message).toBe("Opened #2 with 1 update.");
   });

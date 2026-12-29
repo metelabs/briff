@@ -2256,6 +2256,7 @@ var GitHubError = class extends Error {
   }
 };
 var TRIES = 3;
+var PER_PAGE = 100;
 var GitHub = class {
   constructor(api, graphql, repo, token, fetcher = fetch, pause = (ms) => new Promise((done) => setTimeout(done, ms))) {
     this.api = api;
@@ -2321,16 +2322,21 @@ var GitHub = class {
     );
     return new Map(all.tree.flatMap((t) => t.type === "blob" ? [[t.path, t.sha]] : []));
   }
-  pulls(state, branch, base) {
-    const query = new URLSearchParams({
-      state,
-      base,
-      head: `${this.repo.split("/")[0]}:${branch}`,
-      sort: "updated",
-      direction: "desc",
-      per_page: "30"
-    });
-    return this.call("GET", `/pulls?${query}`);
+  /** All of them: an update declined long ago is still declined. */
+  async pulls(state, branch, base) {
+    const found = [];
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({
+        state,
+        base,
+        head: `${this.repo.split("/")[0]}:${branch}`,
+        per_page: String(PER_PAGE),
+        page: String(page)
+      });
+      const pulls = await this.call("GET", `/pulls?${query}`);
+      found.push(...pulls);
+      if (pulls.length < PER_PAGE) return found;
+    }
   }
   /** A commit on `parent` with the files changed. Without an author, GitHub signs it as the token's owner. */
   async createCommit(parent, files, message) {
@@ -2564,7 +2570,7 @@ function peerConflicts(lock) {
       if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
       const at = resolveFrom(lock, path2, peer);
       const version2 = at ? lock.packages[at].version : void 0;
-      return version2 && import_semver2.default.validRange(spec) && !import_semver2.default.satisfies(version2, spec) ? [{ path: path2, name: entry.name ?? folder, peer, spec }] : [];
+      return import_semver2.default.validRange(spec) && !(version2 && import_semver2.default.satisfies(version2, spec)) ? [{ path: path2, name: entry.name ?? folder, peer, spec }] : [];
     });
   });
 }

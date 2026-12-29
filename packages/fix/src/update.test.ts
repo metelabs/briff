@@ -250,6 +250,7 @@ it("lets an optional peer be: the package works without it", () => {
   expect(peerConflicts(lock(helper))).toEqual([
     { path: "node_modules/helper", name: "helper", peer: "left", spec: "^3.0.0" },
   ]);
+  expect(peerConflicts({ packages: { "node_modules/helper": helper } })).toHaveLength(1);
   expect(
     peerConflicts(lock({ ...helper, peerDependenciesMeta: { left: { optional: true } } }))
   ).toEqual([]);

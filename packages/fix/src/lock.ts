@@ -113,7 +113,7 @@ export interface PeerConflict {
 }
 
 /**
- * Installed packages next to a version they say they do not work with. Without `legacy-peer-deps`
+ * Installed packages without a peer they need, or next to a version they do not work with. Without `legacy-peer-deps`
  * npm sees to this itself; with it, an optional peer is not worth losing a security fix for.
  */
 export function peerConflicts(lock: Lock): PeerConflict[] {
@@ -124,7 +124,7 @@ export function peerConflicts(lock: Lock): PeerConflict[] {
       if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
       const at = resolveFrom(lock, path, peer);
       const version = at ? lock.packages[at].version : undefined;
-      return version && semver.validRange(spec) && !semver.satisfies(version, spec)
+      return semver.validRange(spec) && !(version && semver.satisfies(version, spec))
         ? [{ path, name: entry.name ?? folder, peer, spec }]
         : [];
     });

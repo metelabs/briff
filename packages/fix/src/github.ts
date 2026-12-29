@@ -30,6 +30,7 @@ export class GitHubError extends Error {
 }
 
 const TRIES = 3;
+const PER_PAGE = 100;
 
 export class GitHub {
   constructor(
@@ -105,16 +106,21 @@ export class GitHub {
     return new Map(all.tree.flatMap((t) => (t.type === "blob" ? [[t.path, t.sha]] : [])));
   }
 
-  pulls(state: "open" | "closed", branch: string, base: string): Promise<PullRequest[]> {
-    const query = new URLSearchParams({
-      state,
-      base,
-      head: `${this.repo.split("/")[0]}:${branch}`,
-      sort: "updated",
-      direction: "desc",
-      per_page: "30",
-    });
-    return this.call("GET", `/pulls?${query}`);
+  /** All of them: an update declined long ago is still declined. */
+  async pulls(state: "open" | "closed", branch: string, base: string): Promise<PullRequest[]> {
+    const found: PullRequest[] = [];
+    for (let page = 1; ; page++) {
+      const query = new URLSearchParams({
+        state,
+        base,
+        head: `${this.repo.split("/")[0]}:${branch}`,
+        per_page: String(PER_PAGE),
+        page: String(page),
+      });
+      const pulls = await this.call<PullRequest[]>("GET", `/pulls?${query}`);
+      found.push(...pulls);
+      if (pulls.length < PER_PAGE) return found;
+    }
   }
 
   /** A commit on `parent` with the files changed. Without an author, GitHub signs it as the token's owner. */
