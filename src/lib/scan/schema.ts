@@ -70,6 +70,8 @@ export const scanRepoSchema = z.object({
   runtimes: z.array(scanRuntimeSchema).max(1000).optional(),
   // Lockfiles and runtime files the scanner found but could not read.
   skippedFiles: z.number().int().min(0).max(1_000_000).optional(),
+  // The scanner read everything it looks for (briff-scan 0.2.2+): a package not listed is gone.
+  complete: z.boolean().optional(),
 });
 
 export const scanBodySchema = z.object({

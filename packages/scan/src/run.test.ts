@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
@@ -215,9 +215,38 @@ describe("briff-scan run", () => {
       const partial = await cli(["--token", "brf_x"], {}, dir);
       expect(partial.code).toBe(0);
       expect(partial.requests[0].body.repos).toMatchObject([{ skippedFiles: 1 }]);
+      expect(partial.requests[0].body.repos).not.toMatchObject([{ complete: true }]);
       expect(JSON.stringify(partial.requests[0].body)).not.toContain("package-lock.json");
       expect(partial.err[1]).toContain("1 file could not be read, so Briff may miss advisories");
     } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("calls a repo complete only when everything it looks for was read", async () => {
+    const dir = await mkdtemp(path.join(tmpdir(), "briff-complete-"));
+    const locked = path.join(dir, "b", "apps");
+    const completeOf = async (...argv: string[]) => {
+      const { requests } = await cli(["--token", "brf_x", "--all-repos", ...argv], {}, dir);
+      const repos = requests[0].body.repos as { name: string; complete?: boolean }[];
+      return Object.fromEntries(repos.map((r) => [r.name, r.complete]));
+    };
+    try {
+      for (const repo of ["a", "b"]) {
+        await mkdir(path.join(dir, repo, ".git"), { recursive: true });
+        await writeFile(path.join(dir, repo, ".nvmrc"), "22");
+      }
+      await mkdir(locked);
+      expect(await completeOf()).toEqual({ a: true, b: true });
+      // It would miss files a scan of the usual depth reads.
+      expect(await completeOf("--max-depth", "2")).toEqual({ a: undefined, b: undefined });
+      // Root lists every directory whatever its mode.
+      if (process.getuid?.() !== 0) {
+        await chmod(locked, 0o000);
+        expect(await completeOf()).toEqual({ a: true, b: undefined });
+      }
+    } finally {
+      await chmod(locked, 0o755);
       await rm(dir, { recursive: true, force: true });
     }
   });

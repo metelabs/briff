@@ -28,7 +28,7 @@ export async function acceptScan(
     /**
      * Every upload of an existing repo is a complete read (the GitHub App never replaces a
      * snapshot with a partial one). Only then may a package that is gone resolve an alert;
-     * briff-scan uploads carry no such guarantee (a lockfile can fail to parse).
+     * a briff-scan upload says it per repo (`complete`), as a lockfile can fail to parse.
      */
     completeSnapshots?: boolean;
   } = {}

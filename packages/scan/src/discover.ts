@@ -1,4 +1,4 @@
-import { SKIP_DIRS } from "./dirs";
+import { MAX_DEPTH, SKIP_DIRS } from "./dirs";
 import { parseHexLock } from "./hex-lock";
 import { parseSwiftResolved } from "./swift-resolved";
 import { lstat, readdir, readFile, stat } from "node:fs/promises";
@@ -101,6 +101,8 @@ export { SKIP_DIRS };
 export interface DiscoverOptions {
   maxDepth?: number;
   includeWorktrees?: boolean;
+  /** A directory that is there but could not be listed. */
+  onUnreadableDir?: (dir: string) => void;
 }
 
 export interface DiscoveredLockfile {
@@ -144,7 +146,7 @@ export async function discoverRepos(
   root: string,
   options: DiscoverOptions = {}
 ): Promise<DiscoveredRepo[]> {
-  const maxDepth = options.maxDepth ?? 6;
+  const maxDepth = options.maxDepth ?? MAX_DEPTH;
   const repos = new Map<string, DiscoveredRepo>();
 
   const visit = async (dir: string, depth: number, repoRoot: string | null): Promise<void> => {
@@ -156,6 +158,7 @@ export async function discoverRepos(
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
+      options.onUnreadableDir?.(dir);
       return;
     }
 
@@ -183,8 +186,9 @@ export async function discoverRepos(
               });
           }
         }
-      } catch {
+      } catch (err) {
         // A repository need not have workflows.
+        if ((err as NodeJS.ErrnoException).code !== "ENOENT") options.onUnreadableDir?.(dir);
       }
     }
     for (const entry of entries) {

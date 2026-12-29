@@ -12,7 +12,7 @@ import {
   type DiscoveredRuntimeFile,
   type ReadText,
 } from "./discover";
-import { isScannedPath } from "./files";
+import { isScannedPath, MAX_DEPTH } from "./files";
 import { mergeRuntimes, runtimeFileKind } from "./runtimes";
 import type { DetectedRuntime, LockedDependency } from "./types";
 
@@ -25,6 +25,11 @@ export interface ScanRepoPayload {
   runtimes: DetectedRuntime[];
   /** Files that could not be read; absent when all were. Their names stay on this machine. */
   skippedFiles?: number;
+  /**
+   * Everything the scanner looks for was read, so a package that is not listed is gone. Absent
+   * otherwise, and from scanners before 0.2.2.
+   */
+  complete?: true;
 }
 
 export type CollectMode =
@@ -124,7 +129,9 @@ export async function collectRepos(
     skip(mode.repoName);
     return [];
   }
+  const unreadableDirs: string[] = [];
   const discovered = await discoverRepos(root, {
+    onUnreadableDir: (dir) => unreadableDirs.push(dir),
     includeWorktrees: mode.kind === "single" || mode.includeWorktrees,
     maxDepth: options.maxDepth,
   });
@@ -154,6 +161,9 @@ export async function collectRepos(
   const manifestPaths = discovered.flatMap((r) =>
     [...r.runtimeFiles, ...r.lockfiles].map((f) => f.path)
   );
+  const wholeDepth = (options.maxDepth ?? MAX_DEPTH) >= MAX_DEPTH;
+  const inside = (dir: string, parent: string) =>
+    !path.relative(parent, dir).split(path.sep).includes("..");
   for (const group of groups) {
     let skipped = 0;
     const onSkip = (message: string) => {
@@ -161,7 +171,9 @@ export async function collectRepos(
       options.warn(message);
     };
     const payload = await readGroup(group, root, onSkip, undefined, manifestPaths);
-    if (payload) payloads.push(payload);
+    const complete =
+      skipped === 0 && wholeDepth && !unreadableDirs.some((dir) => inside(dir, group.absPath));
+    if (payload) payloads.push({ ...payload, ...(complete && { complete }) });
     else if (skipped > 0) options.onUnreadable?.(group.name, skipped);
   }
   return payloads;

@@ -146,7 +146,7 @@ instance's URL):
 
 <!-- prettier-ignore -->
 ```yaml
-# Briff scan (briff-scan 0.2.1, pinned to @0)
+# Briff scan (briff-scan 0.2.2, pinned to @0)
 name: briff
 on:
   push: { branches: [main] }
@@ -220,6 +220,10 @@ A lockfile or runtime file that cannot be read is reported on stderr (`skip <fil
 the upload carries how many there were (`skippedFiles`, never their names). The Repos page then says
 "1 file could not be read" for the repo, and scan-check emails its members once. A repo with nothing
 else to read is not uploaded; the others are, and the exit code is 1.
+
+When everything was read, the repo is sent with `complete: true` (0.2.2 and later). Only then does a
+package that is no longer listed count as removed, which resolves its alerts. It is left out when a
+file or directory could not be read, or with a `--max-depth` below 6.
 
 Exit codes: 0 done (also when nothing was found), 1 the scan or upload failed (the server's
 message is printed, e.g. `HTTP 401: {"error":"This scan token was revoked."}`), 2 bad options.
