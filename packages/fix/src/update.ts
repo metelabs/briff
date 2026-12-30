@@ -263,6 +263,10 @@ function movedPackages(before: Lock, after: Lock, fixed: ReadonlySet<string>): M
     .filter((m) => !fixed.has(m.name) && m.from.join() !== m.to.join());
 }
 
+/** Whether an update failed for the version of another package, which may be waiting for this one. */
+const needsAnother = (reason: SkipReason): boolean =>
+  reason.kind === "peer" || (reason.kind === "npm" && /\bERESOLVE\b/.test(reason.message));
+
 export async function applyFixes(
   project: Project,
   planned: readonly PlannedFix[],
@@ -298,9 +302,15 @@ export async function applyFixes(
   let skipped: SkippedFix[] = [];
   if (together) {
     skipped = await attempt(names);
-    // One may have waited for another that was updated after it, or two for each other.
-    const left = [...new Set(skipped.map((s) => s.fix.package))];
-    if (left.length > 0 && left.length < names.length) skipped = await attempt(left);
+    // Splitting parts packages that only move together: those get another try, without the rest.
+    const waiting = new Set(
+      skipped.filter((s) => needsAnother(s.reason)).map((s) => s.fix.package)
+    );
+    if (waiting.size > 0)
+      skipped = [
+        ...skipped.filter((s) => !waiting.has(s.fix.package)),
+        ...(await attempt([...waiting])),
+      ];
   } else {
     for (const name of names) skipped.push(...(await attempt([name])));
   }

@@ -2946,6 +2946,7 @@ function movedPackages(before, after, fixed) {
   const to = versionsByName(after);
   return [.../* @__PURE__ */ new Set([...from.keys(), ...to.keys()])].sort().map((name) => ({ name, from: from.get(name) ?? [], to: to.get(name) ?? [] })).filter((m) => !fixed.has(m.name) && m.from.join() !== m.to.join());
 }
+var needsAnother = (reason) => reason.kind === "peer" || reason.kind === "npm" && /\bERESOLVE\b/.test(reason.message);
 async function applyFixes(project, planned, timeLeft = () => true, together = false) {
   const start = readLock(project);
   const present = planned.filter(
@@ -2968,8 +2969,14 @@ async function applyFixes(project, planned, timeLeft = () => true, together = fa
   let skipped = [];
   if (together) {
     skipped = await attempt(names);
-    const left = [...new Set(skipped.map((s) => s.fix.package))];
-    if (left.length > 0 && left.length < names.length) skipped = await attempt(left);
+    const waiting = new Set(
+      skipped.filter((s) => needsAnother(s.reason)).map((s) => s.fix.package)
+    );
+    if (waiting.size > 0)
+      skipped = [
+        ...skipped.filter((s) => !waiting.has(s.fix.package)),
+        ...await attempt([...waiting])
+      ];
   } else {
     for (const name of names) skipped.push(...await attempt([name]));
   }

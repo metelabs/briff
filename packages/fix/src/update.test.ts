@@ -400,4 +400,11 @@ describe("applyFixes with everything at once", () => {
     expect(res.applied.map((a) => a.fix.package)).toEqual(["core", "dom", "zed"]);
     expect(res.skipped.map((s) => s.fix.package)).toEqual(["bad"]);
   });
+
+  it("brings them together again when no part worked at first", async () => {
+    const { project: p } = family();
+    const res = await applyFixes(p, all.slice(0, 3), undefined, true);
+    expect(res.applied.map((a) => a.fix.package)).toEqual(["core", "dom"]);
+    expect(res.skipped.map((s) => s.fix.package)).toEqual(["bad"]);
+  });
 });
