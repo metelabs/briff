@@ -194,7 +194,7 @@ describe("a `*` requirement row", () => {
           covered: [{ ecosystem: "npm", name: "react" }],
         },
       ],
-      new Set(["p-react"]),
+      [{ packageId: "p-react", version: "*", unresolved: true, constraint: true }],
       true,
       [
         {

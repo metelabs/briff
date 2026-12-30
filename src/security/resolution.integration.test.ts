@@ -220,6 +220,19 @@ describe.skipIf(!url)("alerts resolve on a newer scan", () => {
     expect(sent.filter((m) => m.to === email)).toHaveLength(before);
   });
 
+  it("keeps an alert resolved over later uploads once OSV withdrew its record", async () => {
+    await ingestScan(db, orgId, upload("4.17.20"));
+    const record = osv.vulns.get(osvId);
+    osv.vulns.delete(osvId);
+    await run();
+    expect(await alertOf(orgId)).toMatchObject({ resolvedBy: "security_scan" });
+    const [again] = await ingestScan(db, orgId, upload("4.17.20"));
+    expect(again.alertsReopened).toBe(0);
+    if (record) osv.vulns.set(osvId, record);
+    await run();
+    expect((await alertOf(orgId)).resolvedAt).toBeNull();
+  });
+
   it("resolves a removed package only from a complete snapshot (the GitHub App, or briff-scan saying so)", async () => {
     expect((await alertOf(orgId)).resolvedAt).toBeNull();
     const removed: ScanBody = {
