@@ -99,7 +99,8 @@ jobs:
 - **At least 7 days old.** A release someone smuggled malware into is mostly found within days, so npm takes nothing newer,
   for the packages that move along either.
 - **All in one pull request.** What fails is left out and listed with the reason; the rest still goes in.
-- **Not a package with an open advisory**: that one belongs to the security pull request. Those never wait 7 days.
+- **Not for a package with an open advisory**: that one belongs to the security pull request, which never waits 7 days. It can
+  still move along here when a package that needs it is updated.
 - A range you wrote to hold a package back (`<1.5`) is respected.
 
 The two pull requests both change `package-lock.json`. After you merge one, GitHub may show a conflict on the other; the next

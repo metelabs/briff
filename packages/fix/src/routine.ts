@@ -123,6 +123,7 @@ export async function routineUpdates(
         if (!/\bE40[134]\b/.test(String(err))) outage = true;
         return null;
       });
+      // An answer without dates is how some private registries are, so it is no outage either.
       if (!releases) unknown.add(c.package);
       // A range like `<1.5` was written to keep the package there.
       const allowed = (v: string) => c.specs.every((s) => accepts(s, v) || raisedSpec(s, v));

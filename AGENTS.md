@@ -190,7 +190,8 @@ compose.yaml             self-hosting stack (web, worker, postgres; .env.selfhos
   lockfile shows it worked, no package it asked for or the project names left its release line, and no new required-peer conflict (optional peers are left out on purpose) appeared; it runs npm with `--package-lock-only
 --ignore-scripts` and without its tokens, never overwrites someone's commit and never re-proposes a closed update.
   `updates: routine` (`packages/fix/src/routine.ts`) keeps a second pull request on its own branch: direct packages to the newest release
-  on their line that is `MIN_AGE_DAYS` old (npm gets `--before` too), never one with an open advisory in the plan.
+  on their line that is `MIN_AGE_DAYS` old (npm gets `--before` too), never asking for one with an open advisory in the plan
+  (one may still move along as a dependency of another: that only helps).
   Users pin the tag `fix-v1`, which the maintainer moves
   by hand to a commit on main once a change was tried on a real repo; a change that breaks its inputs or the plan's
   format needs a new tag and `version`.
