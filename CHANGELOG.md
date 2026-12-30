@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.20.0](https://github.com/metelabs/briff/compare/0.19.1...0.20.0) (2026-12-30)
+
+
+### Features
+
+* **fix:** offer routine npm updates in a pull request of their own ([#132](https://github.com/metelabs/briff/issues/132)) ([6c043af](https://github.com/metelabs/briff/commit/6c043af4f30eb9424982743ebb8946d09cc027e1))
+
+
+### Bug Fixes
+
+* **alerts:** keep an alert resolved when its record was withdrawn ([#131](https://github.com/metelabs/briff/issues/131)) ([99eb024](https://github.com/metelabs/briff/commit/99eb0246be52a448c8fa83a401a16bfbb382b02a))
+
 ## [0.19.1](https://github.com/metelabs/briff/compare/0.19.0...0.19.1) (2026-12-29)
 
 
