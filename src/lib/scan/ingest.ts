@@ -301,16 +301,15 @@ export async function writeRepoSnapshot(
       })
     : [];
   const alertPackageIds = [...new Set(alerts.map((a) => a.advisory.packageId))];
-  const previousPackageIds = new Set(
+  const previous =
     alertPackageIds.length > 0
       ? (
           await tx.dependency.findMany({
             where: { repoId: saved.id, packageId: { in: alertPackageIds } },
-            select: { packageId: true },
+            select: { packageId: true, installedVersion: true, unresolved: true, constraint: true },
           })
-        ).map((d) => d.packageId)
-      : []
-  );
+        ).map(({ installedVersion, ...d }) => ({ ...d, version: installedVersion }))
+      : [];
 
   await tx.dependency.deleteMany({ where: { repoId: saved.id } });
   const rows = repo.dependencies.flatMap((dep) => {
@@ -347,7 +346,7 @@ export async function writeRepoSnapshot(
       affected: a.advisory.affected,
       covered: a.advisory.packages,
     })),
-    previousPackageIds,
+    previous,
     completeSnapshots,
     repo.dependencies.flatMap((dep) => {
       const packageId = packageIds.get(packageKey(dep.ecosystem, dep.name));

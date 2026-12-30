@@ -30,7 +30,7 @@ const dep = (over: Partial<InstalledDependency> = {}): InstalledDependency => ({
   ...over,
 });
 const other = dep({ packageId: "p-other", name: "other", version: "1.0.0" });
-const before = new Set(["p-lodash"]);
+const before = [dep()];
 
 describe("stillAffected", () => {
   it("is true while an installed version is in the range", () => {
@@ -86,10 +86,10 @@ describe("planAlertResolution", () => {
   });
 
   it("resolves a package that went in an earlier upload once a complete snapshot confirms it", () => {
-    expect(planAlertResolution([alert()], new Set(), true, [other]).resolve).toEqual(["a1"]);
-    expect(planAlertResolution([alert()], new Set(), false, [other]).resolve).toEqual([]);
+    expect(planAlertResolution([alert()], [], true, [other]).resolve).toEqual(["a1"]);
+    expect(planAlertResolution([alert()], [], false, [other]).resolve).toEqual([]);
     const fixed = dep({ version: "4.17.21" });
-    expect(planAlertResolution([alert()], new Set(), false, [fixed]).resolve).toEqual([]);
+    expect(planAlertResolution([alert()], [], false, [fixed]).resolve).toEqual([]);
   });
 
   it("never resolves an advisory whose OSV record covers several packages", () => {
@@ -120,7 +120,7 @@ describe("planAlertResolution", () => {
 
   it("reopens a resolved alert when an affected version comes back, and leaves it otherwise", () => {
     const resolved = alert({ resolvedAt: new Date("2026-10-30T10:00:00Z") });
-    expect(planAlertResolution([resolved], new Set(), true, [dep()])).toEqual({
+    expect(planAlertResolution([resolved], [], true, [dep()])).toEqual({
       resolve: [],
       reopen: ["a1"],
     });
@@ -128,6 +128,17 @@ describe("planAlertResolution", () => {
       resolve: [],
       reopen: [],
     });
+  });
+
+  it("leaves an alert the security scan resolved alone while nothing new is installed", () => {
+    // OSV withdrew the record, and the stored ranges still say the version is affected.
+    const resolved = alert({ resolvedAt: new Date("2026-10-30T10:00:00Z") });
+    const reopened = (installed: InstalledDependency[]) =>
+      planAlertResolution([resolved], before, true, installed).reopen;
+    expect(reopened([dep()])).toEqual([]);
+    expect(reopened([dep(), dep({ version: "4.17.21" })])).toEqual([]);
+    expect(reopened([dep({ version: "4.17.19" })])).toEqual(["a1"]);
+    expect(reopened([dep({ unresolved: true })])).toEqual(["a1"]);
   });
 });
 

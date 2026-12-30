@@ -27,6 +27,11 @@ export interface InstalledDependency {
   constraint: boolean;
 }
 
+export type PreviousInstall = Pick<
+  InstalledDependency,
+  "packageId" | "version" | "unresolved" | "constraint"
+>;
+
 export interface ResolutionPlan {
   resolve: string[];
   reopen: string[];
@@ -87,11 +92,12 @@ export function stillAffected(
  * or a briff-scan upload that says so), as a lockfile that failed to parse looks the same as a
  * removal; it may have gone in an earlier upload that could not tell. From any other snapshot
  * the previous upload must have had the package too. A resolved alert reopens when an
- * affected install is back.
+ * affected install is back: one the previous upload had as well was resolved by the security
+ * scan, as OSV withdrew the record or narrowed it after its ranges were stored.
  */
 export function planAlertResolution(
   alerts: readonly ResolvableAlert[],
-  previousPackageIds: ReadonlySet<string>,
+  previous: readonly PreviousInstall[],
   completeSnapshot: boolean,
   installed: readonly InstalledDependency[],
   /**
@@ -101,10 +107,16 @@ export function planAlertResolution(
   authoritative = false
 ): ResolutionPlan {
   const ecosystems = new Set(installed.map((d) => d.ecosystem));
+  const previousPackageIds = new Set(previous.map((d) => d.packageId));
+  // The same text can turn from an installed version into a requirement nobody can place.
+  const installKey = (d: PreviousInstall) =>
+    [d.packageId, d.version, d.unresolved, d.constraint].join("\0");
+  const known = new Set(previous.map(installKey));
+  const arrived = installed.filter((d) => !known.has(installKey(d)));
   const plan: ResolutionPlan = { resolve: [], reopen: [] };
   for (const alert of alerts) {
-    const affected = stillAffected(alert, installed);
     if (alert.resolvedAt === null) {
+      const affected = stillAffected(alert, installed);
       const stillInstalled = installed.some((d) => d.packageId === alert.packageId);
       if (
         !affected &&
@@ -113,7 +125,7 @@ export function planAlertResolution(
         coversOnlyOwnPackage(alert)
       )
         plan.resolve.push(alert.id);
-    } else if (affected) {
+    } else if (stillAffected(alert, arrived)) {
       plan.reopen.push(alert.id);
     }
   }
