@@ -2395,31 +2395,112 @@ var GitHub = class {
 
 // packages/fix/src/npm.ts
 import { execFile } from "node:child_process";
-var TIMEOUT_MS = 18e4;
-function npmError(stderr) {
-  const lines = stderr.split("\n").flatMap((line) => /^npm (?:error|ERR!) ?(.*)$/.exec(line.trim())?.[1]?.trim() ?? []).filter((line) => line && !/complete log|^A complete|\.log$/i.test(line));
-  return lines.slice(0, 3).join(" ").slice(0, 300) || "npm failed";
+
+// packages/fix/src/routine.ts
+var import_semver4 = __toESM(require_semver2());
+
+// packages/fix/src/lock.ts
+var import_semver = __toESM(require_semver2());
+var MODULES = "node_modules/";
+function parseLock(text) {
+  const data = JSON.parse(text);
+  return data && typeof data.packages === "object" && data.packages !== null ? { packages: data.packages } : null;
 }
-function npmEnv(env) {
-  const kept = Object.fromEntries(
-    Object.entries(env).filter(([key]) => !/^(INPUT_|ACTIONS_|GITHUB_TOKEN$|GH_TOKEN$)/i.test(key))
-  );
-  return kept;
+function folderOf(path2) {
+  const at = path2.lastIndexOf(MODULES);
+  return at === -1 ? null : path2.slice(at + MODULES.length);
 }
-function npmUpdate(cwd, names) {
-  const args = ["update", ...names, "--package-lock-only", "--ignore-scripts"];
-  return new Promise((resolve, reject) => {
-    execFile(
-      process.platform === "win32" ? "npm.cmd" : "npm",
-      [...args, "--no-save", "--no-audit", "--no-fund"],
-      { cwd, env: npmEnv(process.env), timeout: TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024 },
-      (err, _stdout, stderr) => err ? reject(new Error(err.killed ? "npm took too long" : npmError(stderr))) : resolve()
-    );
+function installsOf(lock, name) {
+  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
+    const folder = folderOf(path2);
+    if (!folder || entry.link || !entry.version) return [];
+    return (entry.name ?? folder) === name ? [{ path: path2, folder, version: entry.version }] : [];
   });
+}
+function resolveFrom(lock, from, folder) {
+  let dir = from;
+  for (; ; ) {
+    const candidate = dir === "" ? `${MODULES}${folder}` : `${dir}/${MODULES}${folder}`;
+    if (lock.packages[candidate]) return candidate;
+    if (dir === "") return null;
+    const at = dir.lastIndexOf(`/${MODULES}`);
+    dir = at !== -1 ? dir.slice(0, at) : "";
+  }
+}
+var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
+var INSTALLED_SECTIONS = ["dependencies", "optionalDependencies", "peerDependencies"];
+function dependentsOf(lock, target) {
+  const wanted = folderOf(target);
+  if (!wanted) return [];
+  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
+    const folder = folderOf(path2);
+    const sections = folder === null ? SECTIONS : INSTALLED_SECTIONS;
+    return sections.flatMap((section) => {
+      const spec = entry[section]?.[wanted];
+      return spec !== void 0 && resolveFrom(lock, path2, wanted) === target ? [{ path: path2, folder, section, spec }] : [];
+    });
+  });
+}
+function accepts(spec, version2) {
+  const range = /^npm:(?:@[^/]+\/)?[^@]+@(.+)$/.exec(spec)?.[1] ?? spec;
+  return import_semver.default.validRange(range) !== null && import_semver.default.satisfies(version2, range);
+}
+function lineOf(version2) {
+  const v = import_semver.default.parse(version2);
+  if (!v) return version2;
+  return v.major === 0 ? `0.${v.minor}` : String(v.major);
+}
+function peerConflicts(lock) {
+  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
+    const folder = folderOf(path2);
+    if (!folder) return [];
+    return Object.entries(entry.peerDependencies ?? {}).flatMap(([peer, spec]) => {
+      if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
+      const at = resolveFrom(lock, path2, peer);
+      const version2 = at ? lock.packages[at].version : void 0;
+      return import_semver.default.validRange(spec) && !(version2 && import_semver.default.satisfies(version2, spec)) ? [{ path: path2, name: entry.name ?? folder, peer, spec }] : [];
+    });
+  });
+}
+function directLines(lock) {
+  const lines = /* @__PURE__ */ new Map();
+  for (const [path2, entry] of Object.entries(lock.packages)) {
+    if (folderOf(path2) !== null) continue;
+    for (const name of SECTIONS.flatMap((s) => Object.keys(entry[s] ?? {}))) {
+      const at = resolveFrom(lock, path2, name);
+      const version2 = at ? lock.packages[at].version : void 0;
+      if (version2) lines.set(`${path2}\0${name}`, { name, line: lineOf(version2) });
+    }
+  }
+  return lines;
+}
+
+// packages/fix/src/manifest.ts
+var import_semver2 = __toESM(require_semver2());
+function raisedSpec(spec, version2) {
+  const parts = /^(npm:(?:@[^/]+\/)?[^@]+@)?([\^~=]?)(.+)$/.exec(spec.trim());
+  if (!parts || !import_semver2.default.valid(parts[3])) return null;
+  return `${parts[1] ?? ""}${parts[2]}${version2}`;
+}
+var escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function replaceSpec(text, section, name, from, to) {
+  const next = text.replace(
+    new RegExp(`("${section}"\\s*:\\s*\\{)([^{}]*)(\\})`),
+    (_, open, body, close) => open + body.replace(
+      new RegExp(`("${escaped(name)}"\\s*:\\s*)"${escaped(from)}"`),
+      (_match, key) => key + JSON.stringify(to)
+    ) + close
+  );
+  try {
+    const manifest = JSON.parse(next);
+    return manifest[section]?.[name] === to ? next : null;
+  } catch {
+    return null;
+  }
 }
 
 // packages/fix/src/plan.ts
-var import_semver = __toESM(require_semver2());
+var import_semver3 = __toESM(require_semver2());
 var NPM_NAME = /^(?:@[a-z0-9~][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/i;
 var ADVISORY_ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,99}$/;
 var SEVERITY = /^[A-Z]{1,20}$/;
@@ -2434,7 +2515,7 @@ function matching(value, pattern) {
   return value;
 }
 function version(value) {
-  const valid = typeof value === "string" ? import_semver.default.valid(value) : null;
+  const valid = typeof value === "string" ? import_semver3.default.valid(value) : null;
   if (!valid) throw new Error("Briff sent a version that is not one.");
   return valid;
 }
@@ -2479,6 +2560,113 @@ function parsePlan(value) {
   };
 }
 
+// packages/fix/src/routine.ts
+var MIN_AGE_DAYS = 7;
+var releasedBefore = (now) => new Date(now - MIN_AGE_DAYS * 864e5);
+function parseReleases(value) {
+  if (typeof value !== "object" || value === null) return null;
+  const { versions, time, "dist-tags": tags } = value;
+  const list2 = typeof versions === "string" ? [versions] : versions;
+  if (!Array.isArray(list2) || typeof time !== "object" || time === null) return null;
+  const latest = tags?.latest;
+  return {
+    versions: list2.filter((v) => typeof v === "string"),
+    time,
+    latest: typeof latest === "string" ? import_semver4.default.valid(latest) : null
+  };
+}
+function newestOnLine(installed, releases, before) {
+  const line = lineOf(installed);
+  const { latest } = releases;
+  const found = releases.versions.filter(
+    (v) => import_semver4.default.valid(v) === v && import_semver4.default.prerelease(v) === null && lineOf(v) === line && import_semver4.default.gt(v, installed) && Date.parse(releases.time[v] ?? "") <= before.getTime() && // Published but not yet what `npm install` gives: a staged release.
+    !(latest && lineOf(latest) === line && import_semver4.default.gt(v, latest))
+  );
+  return found.sort(import_semver4.default.rcompare)[0] ?? null;
+}
+function directInstalls(lock) {
+  const found = /* @__PURE__ */ new Map();
+  for (const [path2, entry] of Object.entries(lock.packages)) {
+    if (folderOf(path2) !== null) continue;
+    for (const [folder, spec] of SECTIONS.flatMap((s) => Object.entries(entry[s] ?? {}))) {
+      const at = resolveFrom(lock, path2, folder);
+      const install = at ? lock.packages[at] : void 0;
+      if (!install?.version || install.link || import_semver4.default.valid(install.version) !== install.version)
+        continue;
+      if (import_semver4.default.prerelease(install.version) || !accepts(spec, install.version)) continue;
+      const name = install.name ?? folder;
+      if (!NPM_NAME.test(name)) continue;
+      const key = `${name}\0${install.version}`;
+      const known = found.get(key) ?? { package: name, installed: install.version, specs: [] };
+      found.set(key, { ...known, specs: [...known.specs, spec] });
+    }
+  }
+  return [...found.values()];
+}
+var PARALLEL = 8;
+async function routineUpdates(lock, plan, releasesOf, before) {
+  const vulnerable = new Set(
+    [...plan.fixes, ...plan.manual].filter((f) => installsOf(lock, f.package).some((i) => i.version === f.installed)).map((f) => f.package)
+  );
+  const waiting = directInstalls(lock).filter((c) => !vulnerable.has(c.package)).sort((a, b) => a.package.localeCompare(b.package) || import_semver4.default.compare(a.installed, b.installed));
+  const updates = [];
+  const unknown = /* @__PURE__ */ new Set();
+  const next = async (candidates) => {
+    for (let c = candidates.shift(); c; c = candidates.shift()) {
+      const releases = await releasesOf(c.package).catch(() => null);
+      if (!releases) unknown.add(c.package);
+      const target = releases && newestOnLine(c.installed, releases, before);
+      if (!target || !c.specs.every((s) => accepts(s, target) || raisedSpec(s, target))) continue;
+      updates.push({ package: c.package, installed: c.installed, target, advisories: [] });
+    }
+  };
+  const queue = [...waiting];
+  await Promise.all(Array.from({ length: PARALLEL }, () => next(queue)));
+  const order = new Map(waiting.map((c, i) => [`${c.package}\0${c.installed}`, i]));
+  const place = (u) => order.get(`${u.package}\0${u.installed}`) ?? 0;
+  return { updates: updates.sort((a, b) => place(a) - place(b)), unknown: [...unknown].sort() };
+}
+
+// packages/fix/src/npm.ts
+var TIMEOUT_MS = 18e4;
+function npmError(stderr) {
+  const lines = stderr.split("\n").flatMap((line) => /^npm (?:error|ERR!) ?(.*)$/.exec(line.trim())?.[1]?.trim() ?? []).filter((line) => line && !/complete log|^A complete|\.log$/i.test(line));
+  return lines.slice(0, 3).join(" ").slice(0, 300) || "npm failed";
+}
+function npmEnv(env) {
+  const kept = Object.fromEntries(
+    Object.entries(env).filter(([key]) => !/^(INPUT_|ACTIONS_|GITHUB_TOKEN$|GH_TOKEN$)/i.test(key))
+  );
+  return kept;
+}
+async function npmUpdate(cwd, names, before) {
+  await npm(cwd, [
+    "update",
+    ...names,
+    "--package-lock-only",
+    "--ignore-scripts",
+    "--no-save",
+    "--no-audit",
+    "--no-fund",
+    ...before ? [`--before=${before.toISOString()}`] : []
+  ]);
+}
+async function npmReleases(cwd, name) {
+  return parseReleases(
+    JSON.parse(await npm(cwd, ["view", name, "versions", "time", "dist-tags", "--json"]))
+  );
+}
+function npm(cwd, args) {
+  return new Promise((resolve, reject) => {
+    execFile(
+      process.platform === "win32" ? "npm.cmd" : "npm",
+      args,
+      { cwd, env: npmEnv(process.env), timeout: TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024 },
+      (err, stdout, stderr) => err ? reject(new Error(err.killed ? "npm took too long" : npmError(stderr))) : resolve(stdout)
+    );
+  });
+}
+
 // packages/fix/src/run.ts
 import { createHash as createHash2 } from "node:crypto";
 
@@ -2509,82 +2697,6 @@ var SKIP_DIRS = /* @__PURE__ */ new Set([
 ]);
 function isReached(dirs, maxDepth = MAX_DEPTH) {
   return dirs.length <= maxDepth && dirs.every((dir) => dir.length > 0 && !dir.startsWith(".") && !SKIP_DIRS.has(dir));
-}
-
-// packages/fix/src/lock.ts
-var import_semver2 = __toESM(require_semver2());
-var MODULES = "node_modules/";
-function parseLock(text) {
-  const data = JSON.parse(text);
-  return data && typeof data.packages === "object" && data.packages !== null ? { packages: data.packages } : null;
-}
-function folderOf(path2) {
-  const at = path2.lastIndexOf(MODULES);
-  return at === -1 ? null : path2.slice(at + MODULES.length);
-}
-function installsOf(lock, name) {
-  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
-    const folder = folderOf(path2);
-    if (!folder || entry.link || !entry.version) return [];
-    return (entry.name ?? folder) === name ? [{ path: path2, folder, version: entry.version }] : [];
-  });
-}
-function resolveFrom(lock, from, folder) {
-  let dir = from;
-  for (; ; ) {
-    const candidate = dir === "" ? `${MODULES}${folder}` : `${dir}/${MODULES}${folder}`;
-    if (lock.packages[candidate]) return candidate;
-    if (dir === "") return null;
-    const at = dir.lastIndexOf(`/${MODULES}`);
-    dir = at !== -1 ? dir.slice(0, at) : "";
-  }
-}
-var SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"];
-var INSTALLED_SECTIONS = ["dependencies", "optionalDependencies", "peerDependencies"];
-function dependentsOf(lock, target) {
-  const wanted = folderOf(target);
-  if (!wanted) return [];
-  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
-    const folder = folderOf(path2);
-    const sections = folder === null ? SECTIONS : INSTALLED_SECTIONS;
-    return sections.flatMap((section) => {
-      const spec = entry[section]?.[wanted];
-      return spec !== void 0 && resolveFrom(lock, path2, wanted) === target ? [{ path: path2, folder, section, spec }] : [];
-    });
-  });
-}
-function accepts(spec, version2) {
-  const range = /^npm:(?:@[^/]+\/)?[^@]+@(.+)$/.exec(spec)?.[1] ?? spec;
-  return import_semver2.default.validRange(range) !== null && import_semver2.default.satisfies(version2, range);
-}
-function lineOf(version2) {
-  const v = import_semver2.default.parse(version2);
-  if (!v) return version2;
-  return v.major === 0 ? `0.${v.minor}` : String(v.major);
-}
-function peerConflicts(lock) {
-  return Object.entries(lock.packages).flatMap(([path2, entry]) => {
-    const folder = folderOf(path2);
-    if (!folder) return [];
-    return Object.entries(entry.peerDependencies ?? {}).flatMap(([peer, spec]) => {
-      if (entry.peerDependenciesMeta?.[peer]?.optional) return [];
-      const at = resolveFrom(lock, path2, peer);
-      const version2 = at ? lock.packages[at].version : void 0;
-      return import_semver2.default.validRange(spec) && !(version2 && import_semver2.default.satisfies(version2, spec)) ? [{ path: path2, name: entry.name ?? folder, peer, spec }] : [];
-    });
-  });
-}
-function directLines(lock) {
-  const lines = /* @__PURE__ */ new Map();
-  for (const [path2, entry] of Object.entries(lock.packages)) {
-    if (folderOf(path2) !== null) continue;
-    for (const name of SECTIONS.flatMap((s) => Object.keys(entry[s] ?? {}))) {
-      const at = resolveFrom(lock, path2, name);
-      const version2 = at ? lock.packages[at].version : void 0;
-      if (version2) lines.set(`${path2}\0${name}`, { name, line: lineOf(version2) });
-    }
-  }
-  return lines;
 }
 
 // packages/fix/src/report.ts
@@ -2625,22 +2737,25 @@ function markedKeys(body) {
   const found = MARKER.exec(body ?? "");
   return found ? found[1].split(",").filter(Boolean) : null;
 }
-function pullRequestBody(projects, manual, otherPackages, maxRows = MAX_ROWS) {
+function pullRequestBody(projects, manual, otherPackages, maxRows = MAX_ROWS, kind = "security") {
+  const security = kind === "security";
   const updates = projects.flatMap(
     (p) => p.applied.map(
-      ({ fix, to }) => `| ${code(fix.package)}${where(p.dir)} | ${fix.installed} | ${to.join(", ") || "removed"} | ${why(fix.advisories)} |`
+      ({ fix, to }) => [
+        `| ${code(fix.package)}${where(p.dir)}`,
+        fix.installed,
+        to.join(", ") || "removed",
+        ...security ? [why(fix.advisories)] : []
+      ].join(" | ").concat(" |")
     )
   );
+  const line = (dir, fix, text) => `- ${code(fix.package)} ${fix.installed}${where(dir)} ${security ? "needs" : "\u2192"} ${fix.target}: ${text}.${security ? ` ${why(fix.advisories)}` : ""}`;
   const byHand = [
     ...projects.flatMap(
-      (p) => p.skipped.map(
-        ({ fix, reason }) => `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: ${reasonText(reason)}. ${why(fix.advisories)}`
-      )
+      (p) => p.skipped.map(({ fix, reason }) => line(p.dir, fix, reasonText(reason)))
     ),
     ...projects.flatMap(
-      (p) => p.declined.map(
-        (fix) => `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: its pull request was closed without merging. ${why(fix.advisories)}`
-      )
+      (p) => p.declined.map((fix) => line(p.dir, fix, "its pull request was closed without merging"))
     ),
     ...manual.map(
       (m) => m.reason === "malware" ? `- ${code(m.package)} ${m.installed} is a **malicious release**: remove it and replace every secret it could read. ${why(m.advisories)}` : `- ${code(m.package)} ${m.installed} has no fix on its release line; read the advisory. ${why(m.advisories)}`
@@ -2657,10 +2772,9 @@ function pullRequestBody(projects, manual, otherPackages, maxRows = MAX_ROWS) {
   ];
   return [
     ...updates.length > 0 ? [
-      "These packages have known vulnerabilities in the installed version. The new versions stay on the same release line.",
+      security ? "These packages have known vulnerabilities in the installed version. The new versions stay on the same release line." : `Newer releases of the packages this project asks for, on the same release line and at least ${MIN_AGE_DAYS} days old. Packages with a known vulnerability get a pull request of their own.`,
       "",
-      "| Package | From | To | Why |",
-      "| --- | --- | --- | --- |",
+      ...security ? ["| Package | From | To | Why |", "| --- | --- | --- | --- |"] : ["| Package | From | To |", "| --- | --- | --- |"],
       ...listed(updates)
     ] : ["Nothing could be updated automatically."],
     ...moved.length > 0 ? [
@@ -2687,33 +2801,7 @@ function pullRequestBody(projects, manual, otherPackages, maxRows = MAX_ROWS) {
 }
 
 // packages/fix/src/update.ts
-var import_semver4 = __toESM(require_semver2());
-
-// packages/fix/src/manifest.ts
-var import_semver3 = __toESM(require_semver2());
-function raisedSpec(spec, version2) {
-  const parts = /^(npm:(?:@[^/]+\/)?[^@]+@)?([\^~=]?)(.+)$/.exec(spec.trim());
-  if (!parts || !import_semver3.default.valid(parts[3])) return null;
-  return `${parts[1] ?? ""}${parts[2]}${version2}`;
-}
-var escaped = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-function replaceSpec(text, section, name, from, to) {
-  const next = text.replace(
-    new RegExp(`("${section}"\\s*:\\s*\\{)([^{}]*)(\\})`),
-    (_, open, body, close) => open + body.replace(
-      new RegExp(`("${escaped(name)}"\\s*:\\s*)"${escaped(from)}"`),
-      (_match, key) => key + JSON.stringify(to)
-    ) + close
-  );
-  try {
-    const manifest = JSON.parse(next);
-    return manifest[section]?.[name] === to ? next : null;
-  } catch {
-    return null;
-  }
-}
-
-// packages/fix/src/update.ts
+var import_semver5 = __toESM(require_semver2());
 var LOCK = "package-lock.json";
 var ROUNDS = 4;
 var manifestOf = (path2) => path2 === "" ? "package.json" : `${path2}/package.json`;
@@ -2758,11 +2846,11 @@ function openFixes(lock, before, fixes) {
       return old.has(fix.installed) && !old.has(install.version);
     });
     return installsOf(lock, fix.package).filter(
-      (i) => i.version === fix.installed || lineOf(i.version) === lineOf(fix.installed) && import_semver4.default.lt(i.version, fix.target) && (!known.has(i.version) || replaced(i))
+      (i) => i.version === fix.installed || lineOf(i.version) === lineOf(fix.installed) && import_semver5.default.lt(i.version, fix.target) && (!known.has(i.version) || replaced(i))
     ).map((install) => ({ fix, install }));
   });
 }
-async function updatePackage(project, fixes) {
+async function updatePackages(project, fixes) {
   const before = readLock(project);
   const lines = /* @__PURE__ */ new Map();
   const folders = /* @__PURE__ */ new Set();
@@ -2832,7 +2920,7 @@ async function updatePackage(project, fixes) {
   return null;
 }
 function byVersion(a, b) {
-  return import_semver4.default.valid(a) && import_semver4.default.valid(b) ? import_semver4.default.compare(a, b) : a.localeCompare(b);
+  return import_semver5.default.valid(a) && import_semver5.default.valid(b) ? import_semver5.default.compare(a, b) : a.localeCompare(b);
 }
 function versionsByName(lock) {
   const versions = /* @__PURE__ */ new Map();
@@ -2849,21 +2937,32 @@ function movedPackages(before, after, fixed) {
   const to = versionsByName(after);
   return [.../* @__PURE__ */ new Set([...from.keys(), ...to.keys()])].sort().map((name) => ({ name, from: from.get(name) ?? [], to: to.get(name) ?? [] })).filter((m) => !fixed.has(m.name) && m.from.join() !== m.to.join());
 }
-async function applyFixes(project, planned, timeLeft = () => true) {
+async function applyFixes(project, planned, timeLeft = () => true, together = false) {
   const start = readLock(project);
   const present = planned.filter(
     (fix) => installsOf(start, fix.package).some((i) => i.version === fix.installed)
   );
   const manifests = Object.keys(start.packages).filter((path2) => !path2.includes("node_modules/")).map(manifestOf);
   const snapshot = () => new Map([LOCK, ...manifests].map((file) => [file, project.read(file)]));
-  const skipped = [];
-  for (const name of new Set(present.map((f) => f.package))) {
-    const fixes = present.filter((f) => f.package === name);
+  const attempt = async (names2) => {
+    if (names2.length === 0) return [];
+    const fixes = present.filter((f) => names2.includes(f.package));
     const saved = snapshot();
-    const reason = timeLeft() ? await updatePackage(project, fixes) : { kind: "time" };
-    if (!reason) continue;
+    const reason = timeLeft() ? await updatePackages(project, fixes) : { kind: "time" };
+    if (!reason) return [];
     for (const [file, text] of saved) if (project.read(file) !== text) project.write(file, text);
-    skipped.push(...fixes.map((fix) => ({ fix, reason })));
+    if (names2.length === 1 || reason.kind === "time") return fixes.map((fix) => ({ fix, reason }));
+    const half = Math.ceil(names2.length / 2);
+    return [...await attempt(names2.slice(0, half)), ...await attempt(names2.slice(half))];
+  };
+  const names = [...new Set(present.map((f) => f.package))];
+  let skipped = [];
+  if (together) {
+    skipped = await attempt(names);
+    const left = [...new Set(skipped.map((s) => s.fix.package))];
+    if (left.length > 0 && left.length < names.length) skipped = await attempt(left);
+  } else {
+    for (const name of names) skipped.push(...await attempt([name]));
   }
   const end = readLock(project);
   const open = new Set(openFixes(end, start, present).map((o) => o.fix));
@@ -2873,9 +2972,9 @@ async function applyFixes(project, planned, timeLeft = () => true) {
       fix,
       to: [
         ...new Set(
-          installsOf(end, fix.package).map((i) => i.version).filter((v) => lineOf(v) === lineOf(fix.installed) && import_semver4.default.gte(v, fix.target))
+          installsOf(end, fix.package).map((i) => i.version).filter((v) => lineOf(v) === lineOf(fix.installed) && import_semver5.default.gte(v, fix.target))
         )
-      ].sort(import_semver4.default.compare)
+      ].sort(import_semver5.default.compare)
     })),
     skipped: skipped.filter((s) => open.has(s.fix)),
     moved: movedPackages(start, end, new Set(closed.map((fix) => fix.package)))
@@ -2883,7 +2982,18 @@ async function applyFixes(project, planned, timeLeft = () => true) {
 }
 
 // packages/fix/src/run.ts
-var BRANCH = "briff/security-updates";
+var KINDS = {
+  security: {
+    branch: "briff/security-updates",
+    commit: "Security updates found by Briff",
+    done: "These packages are no longer vulnerable here."
+  },
+  routine: {
+    branch: "briff/routine-updates",
+    commit: "Routine updates",
+    done: "These packages are up to date here."
+  }
+};
 var TRAILER = "Briff-Fix: true";
 var UPDATE_MS = 10 * 6e4;
 var lockDir = (path2) => {
@@ -2895,7 +3005,9 @@ var blobSha = (text) => {
   const bytes = Buffer.from(text, "utf8");
   return createHash2("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex");
 };
-async function updateProjects(workspace, plan, refused, now) {
+async function updateProjects(workspace, plan, refused, kind, now) {
+  const before = kind === "routine" ? releasedBefore(now()) : void 0;
+  const unknown = /* @__PURE__ */ new Set();
   const until = now() + UPDATE_MS;
   const touched = /* @__PURE__ */ new Map();
   const read = (path2) => workspace.read(path2);
@@ -2914,30 +3026,36 @@ async function updateProjects(workspace, plan, refused, now) {
       old.push(path2);
       continue;
     }
-    for (const m of plan.manual) {
+    for (const m of kind === "security" ? plan.manual : []) {
       if (installsOf(lock, m.package).some((i) => i.version === m.installed)) manual.add(m);
     }
     touched.set(path2, text);
     const project = {
       read: (file) => read(within(dir, file)),
       write: (file, content) => write(within(dir, file), content),
-      npmUpdate: (names) => workspace.npmUpdate(dir, names)
+      npmUpdate: (names) => workspace.npmUpdate(dir, names, before)
     };
-    const declined = plan.fixes.filter(
+    let planned = plan.fixes;
+    if (before) {
+      const found = await routineUpdates(lock, plan, (n) => workspace.releases(dir, n), before);
+      planned = found.updates;
+      for (const name of found.unknown) unknown.add(name);
+    }
+    const declined = planned.filter(
       (fix) => refused.has(fixKey(dir, fix)) && installsOf(lock, fix.package).some((i) => i.version === fix.installed)
     );
-    const wanted = plan.fixes.filter((fix) => !refused.has(fixKey(dir, fix)));
+    const wanted = planned.filter((fix) => !refused.has(fixKey(dir, fix)));
     projects.push({
       dir,
       declined,
-      ...await applyFixes(project, wanted, () => now() < until)
+      ...await applyFixes(project, wanted, () => now() < until, kind === "routine")
     });
   }
-  const files = [...touched].flatMap(([path2, before]) => {
+  const files = [...touched].flatMap(([path2, before2]) => {
     const text = read(path2);
-    return text === before ? [] : [{ path: path2, text }];
+    return text === before2 ? [] : [{ path: path2, text }];
   });
-  return { projects, manual: [...manual], files, old };
+  return { projects, manual: [...manual], files, old, unknown: [...unknown] };
 }
 async function run(plan, workspace, github, options, now = Date.now) {
   const say = (message, details2 = "", pullRequest = null) => ({
@@ -2945,29 +3063,49 @@ async function run(plan, workspace, github, options, now = Date.now) {
     details: details2,
     pullRequest
   });
+  const { branch, commit: subject, done } = KINDS[options.kind];
   if (!plan.watched) return say(`Briff does not check ${plan.repo}: add it to a stream first.`);
   if (!workspace.files.some((f) => lockDir(f) !== null))
     return say("No package-lock.json here. briff-fix updates npm projects only.");
-  const [open] = await github.pulls("open", BRANCH, options.base);
-  const head = await github.branchHead(BRANCH);
+  const [open] = await github.pulls("open", branch, options.base);
+  const head = await github.branchHead(branch);
   const last = head ? await github.commit(head) : null;
   if (last && !last.message.trimEnd().endsWith(TRAILER))
     return say(
-      open ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.` : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
+      open ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.` : `The branch ${branch} has a commit that is not from briff-fix. Delete the branch to go on.`,
       "",
       open ?? null
     );
   const refused = new Set(
-    (await github.pulls("closed", BRANCH, options.base)).filter((p) => p.merged_at === null).flatMap((p) => markedKeys(p.body) ?? [])
+    (await github.pulls("closed", branch, options.base)).filter((p) => p.merged_at === null).flatMap((p) => markedKeys(p.body) ?? [])
   );
-  const { projects, manual, files, old } = await updateProjects(workspace, plan, refused, now);
-  const notes = old.map(
-    (path2) => `
+  const { projects, manual, files, old, unknown } = await updateProjects(
+    workspace,
+    plan,
+    refused,
+    options.kind,
+    now
+  );
+  const notes = [
+    ...old.map(
+      (path2) => `
 
 \`${path2}\` was written by npm 6 or older; npm 7 or newer can update it.`
-  );
-  const text = (rows) => pullRequestBody(projects, manual, plan.otherPackages, rows) + notes.join("");
-  const waiting = projects.some((p) => p.skipped.length + p.declined.length > 0) || manual.length > 0;
+    ),
+    ...unknown.length > 0 ? [
+      `
+
+The registry did not say which versions of these exist, or since when: ${unknown.map((n) => `\`${n}\``).join(", ")}.`
+    ] : []
+  ];
+  const text = (rows) => pullRequestBody(
+    projects,
+    manual,
+    options.kind === "security" ? plan.otherPackages : 0,
+    rows,
+    options.kind
+  ) + notes.join("");
+  const waiting = projects.some((p) => p.skipped.length + p.declined.length > 0) || manual.length > 0 || unknown.length > 0;
   const keys = keysOf(projects);
   const counted = `${keys.length} ${keys.length === 1 ? "update" : "updates"}`;
   const details = keys.length > 0 || waiting ? text(Infinity) : "";
@@ -2976,6 +3114,8 @@ async function run(plan, workspace, github, options, now = Date.now) {
   if (keys.length === 0 || files.length === 0) {
     const proposed = markedKeys(open?.body) ?? [];
     const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
+    if (unknown.length > 0)
+      return say("The registry could not be asked; see below.", details, open ?? null);
     if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)
@@ -2983,10 +3123,10 @@ async function run(plan, workspace, github, options, now = Date.now) {
         projects.some((p) => p.declined.length > 0) ? "These updates were closed without merging, so they are not proposed again." : manual.length > 0 ? "Nothing to update automatically." : "Nothing to update.",
         details
       );
-    await github.updatePull(open.number, { body: "These packages are no longer vulnerable here." });
+    await github.updatePull(open.number, { body: done });
     await github.comment(open.number, "Closed by briff-fix: nothing is left to update.");
     await github.updatePull(open.number, { state: "closed" });
-    await github.moveBranch(BRANCH, head, null);
+    await github.moveBranch(branch, head, null);
     return say(`Closed #${open.number}: nothing is left to update.`, details);
   }
   const body = `${text()}
@@ -3001,14 +3141,14 @@ ${markerOf(keys)}`;
       files,
       `${options.title}
 
-Security updates found by Briff: ${keys.length}.
+${subject}: ${keys.length}.
 
 ${TRAILER}`
     );
-    await github.moveBranch(BRANCH, head, commit);
+    await github.moveBranch(branch, head, commit);
   }
   if (!open) {
-    const made = await github.openPull(options.title, body, BRANCH, options.base);
+    const made = await github.openPull(options.title, body, branch, options.base);
     return say(`Opened #${made.number} with ${counted}.`, details, made);
   }
   if (open.body !== body) await github.updatePull(open.number, { body });
@@ -3063,9 +3203,16 @@ function defaultBranch() {
     );
   return name;
 }
+var TITLES = {
+  security: "fix(deps): update vulnerable packages",
+  routine: "chore(deps): update packages"
+};
 async function main() {
   const token = input("briff-token");
   if (!token) throw new Error("briff-token is empty. Is the secret set for this repository?");
+  const kind = input("updates") || "security";
+  if (kind !== "security" && kind !== "routine")
+    throw new Error(`updates must be "security" or "routine", not "${kind}".`);
   const base = defaultBranch();
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   let head;
@@ -3082,7 +3229,8 @@ async function main() {
     files: git(root, "ls-files", "-z").split("\0").filter(Boolean),
     read: (file) => readFileSync(path.join(root, file), "utf8"),
     write: (file, text) => writeFileSync(path.join(root, file), text),
-    npmUpdate: (dir, names) => npmUpdate(path.join(root, dir), names)
+    npmUpdate: (dir, names, before) => npmUpdate(path.join(root, dir), names, before),
+    releases: (dir, name) => npmReleases(path.join(root, dir), name)
   };
   const outcome = await run(
     plan,
@@ -3095,7 +3243,8 @@ async function main() {
     ),
     {
       base,
-      title: input("title").replace(/\s+/g, " ") || "fix(deps): update vulnerable packages",
+      kind,
+      title: input("title").replace(/\s+/g, " ") || TITLES[kind],
       dryRun: input("dry-run") === "true"
     }
   );

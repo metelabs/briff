@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 
 import { GitHub } from "./github";
 import type { FixPlan } from "./plan";
-import { BRANCH, run, type Workspace } from "./run";
+import type { Kind } from "./report";
+import { run, type Workspace } from "./run";
+
+const BRANCH = "briff/security-updates";
 
 const PLAN: FixPlan = {
   version: 1,
@@ -46,6 +49,11 @@ function workspace(updated = "2.1.0", extra: Record<string, string> = {}): Works
       if (updated === "fails") throw new Error("registry down");
       files.set("package-lock.json", lockWith(updated));
     },
+    releases: async () => ({
+      versions: ["2.0.0", "2.1.0"],
+      time: { "2.0.0": "2025-01-01", "2.1.0": "2025-02-01" },
+      latest: "2.1.0",
+    }),
   };
 }
 
@@ -53,6 +61,7 @@ interface FakePull {
   number: number;
   html_url: string;
   title: string;
+  head: string;
   state: string;
   body: string;
   merged_at: string | null;
@@ -124,7 +133,8 @@ function fakeGitHub() {
     if (path === "/pulls" && method === "GET") {
       const size = Number(url.searchParams.get("per_page"));
       const from = (Number(url.searchParams.get("page")) - 1) * size;
-      const found = pulls.filter((p) => p.state === url.searchParams.get("state")).reverse();
+      const { state, head } = Object.fromEntries(url.searchParams);
+      const found = pulls.filter((p) => p.state === state && head === `acme:${p.head}`).reverse();
       return json(found.slice(from, from + size));
     }
     if (path === "/pulls") {
@@ -150,9 +160,14 @@ function fakeGitHub() {
     fetcher,
     async () => {}
   );
-  const go = (plan = PLAN, files = workspace()) => {
+  const go = (plan = PLAN, files = workspace(), kind: Kind = "security") => {
     writes.length = 0;
-    return run(plan, files, api, { base: "main", title: "fix(deps): x", dryRun: false });
+    return run(plan, files, api, {
+      kind,
+      base: "main",
+      title: "fix(deps): x",
+      dryRun: false,
+    });
   };
   return { go, pulls, refs, commits, writes, hooks };
 }
@@ -281,6 +296,27 @@ describe("run", () => {
     const res = await gh.go({ ...NONE, manual });
     expect(res.details).toContain("**malicious release**");
     expect(res.details).not.toContain("not-here");
+    expect(gh.writes).toEqual([]);
+  });
+
+  it("keeps routine updates in a pull request of their own", async () => {
+    const gh = fakeGitHub();
+    await gh.go();
+    // The security update has it, so there is nothing routine about this package.
+    expect((await gh.go(PLAN, workspace(), "routine")).message).toBe("Nothing to update.");
+    expect((await gh.go(NONE, workspace(), "routine")).message).toBe("Opened #2 with 1 update.");
+    expect([...gh.refs.keys()]).toEqual([BRANCH, "briff/routine-updates"]);
+    expect(gh.pulls[1].body).toContain("| `@acme/left` | 2.0.0 | 2.1.0 |\n");
+    expect(gh.pulls[1].body).not.toContain("have known vulnerabilities");
+  });
+
+  it("keeps the routine pull request when the registry does not answer", async () => {
+    const gh = fakeGitHub();
+    await gh.go(NONE, workspace(), "routine");
+    const silent = { ...workspace(), releases: async () => Promise.reject(new Error("down")) };
+    const res = await gh.go(NONE, silent, "routine");
+    expect(res.message).toContain("could not be asked");
+    expect(res.details).toContain("`@acme/left`");
     expect(gh.writes).toEqual([]);
   });
 });

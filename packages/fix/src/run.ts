@@ -5,17 +5,31 @@ import { isReached } from "@scan/dirs";
 import type { FileChange, GitHub, PullRequest } from "./github";
 import { installsOf, parseLock } from "./lock";
 import type { FixPlan, ManualFix } from "./plan";
+import { releasedBefore, routineUpdates, type Releases } from "./routine";
 import {
   fixKey,
   keysOf,
   markedKeys,
   markerOf,
   pullRequestBody,
+  type Kind,
   type ProjectReport,
 } from "./report";
 import { applyFixes, type Project } from "./update";
 
-export const BRANCH = "briff/security-updates";
+/** What differs between the two pull requests briff-fix keeps. */
+const KINDS = {
+  security: {
+    branch: "briff/security-updates",
+    commit: "Security updates found by Briff",
+    done: "These packages are no longer vulnerable here.",
+  },
+  routine: {
+    branch: "briff/routine-updates",
+    commit: "Routine updates",
+    done: "These packages are up to date here.",
+  },
+} as const satisfies Record<Kind, unknown>;
 /** Ends the message of every commit the action makes: any other commit on the branch is someone's. */
 const TRAILER = "Briff-Fix: true";
 /** The job may be cut off by its own limit; what is left waits for the next run. */
@@ -28,10 +42,12 @@ export interface Workspace {
   files: readonly string[];
   read(path: string): string;
   write(path: string, text: string): void;
-  npmUpdate(dir: string, names: readonly string[]): Promise<void>;
+  npmUpdate(dir: string, names: readonly string[], before?: Date): Promise<void>;
+  releases(dir: string, name: string): Promise<Releases | null>;
 }
 
 export interface Options {
+  kind: Kind;
   base: string;
   title: string;
   dryRun: boolean;
@@ -63,8 +79,17 @@ async function updateProjects(
   workspace: Workspace,
   plan: FixPlan,
   refused: ReadonlySet<string>,
+  kind: Kind,
   now: () => number
-): Promise<{ projects: ProjectReport[]; manual: ManualFix[]; files: FileChange[]; old: string[] }> {
+): Promise<{
+  projects: ProjectReport[];
+  manual: ManualFix[];
+  files: FileChange[];
+  old: string[];
+  unknown: string[];
+}> {
+  const before = kind === "routine" ? releasedBefore(now()) : undefined;
+  const unknown = new Set<string>();
   const until = now() + UPDATE_MS;
   const touched = new Map<string, string>();
   const read = (path: string) => workspace.read(path);
@@ -83,32 +108,38 @@ async function updateProjects(
       old.push(path);
       continue;
     }
-    for (const m of plan.manual) {
+    for (const m of kind === "security" ? plan.manual : []) {
       if (installsOf(lock, m.package).some((i) => i.version === m.installed)) manual.add(m);
     }
     touched.set(path, text);
     const project: Project = {
       read: (file) => read(within(dir, file)),
       write: (file, content) => write(within(dir, file), content),
-      npmUpdate: (names) => workspace.npmUpdate(dir, names),
+      npmUpdate: (names) => workspace.npmUpdate(dir, names, before),
     };
-    const declined = plan.fixes.filter(
+    let planned = plan.fixes;
+    if (before) {
+      const found = await routineUpdates(lock, plan, (n) => workspace.releases(dir, n), before);
+      planned = found.updates;
+      for (const name of found.unknown) unknown.add(name);
+    }
+    const declined = planned.filter(
       (fix) =>
         refused.has(fixKey(dir, fix)) &&
         installsOf(lock, fix.package).some((i) => i.version === fix.installed)
     );
-    const wanted = plan.fixes.filter((fix) => !refused.has(fixKey(dir, fix)));
+    const wanted = planned.filter((fix) => !refused.has(fixKey(dir, fix)));
     projects.push({
       dir,
       declined,
-      ...(await applyFixes(project, wanted, () => now() < until)),
+      ...(await applyFixes(project, wanted, () => now() < until, kind === "routine")),
     });
   }
   const files = [...touched].flatMap(([path, before]) => {
     const text = read(path);
     return text === before ? [] : [{ path, text }];
   });
-  return { projects, manual: [...manual], files, old };
+  return { projects, manual: [...manual], files, old, unknown: [...unknown] };
 }
 
 export async function run(
@@ -123,35 +154,57 @@ export async function run(
     details,
     pullRequest,
   });
+  const { branch, commit: subject, done } = KINDS[options.kind];
   if (!plan.watched) return say(`Briff does not check ${plan.repo}: add it to a stream first.`);
   if (!workspace.files.some((f) => lockDir(f) !== null))
     return say("No package-lock.json here. briff-fix updates npm projects only.");
 
-  const [open] = await github.pulls("open", BRANCH, options.base);
-  const head = await github.branchHead(BRANCH);
+  const [open] = await github.pulls("open", branch, options.base);
+  const head = await github.branchHead(branch);
   const last = head ? await github.commit(head) : null;
   if (last && !last.message.trimEnd().endsWith(TRAILER))
     return say(
       open
         ? `#${open.number} has a commit that is not from briff-fix, so it is left as it is.`
-        : `The branch ${BRANCH} has a commit that is not from briff-fix. Delete the branch to go on.`,
+        : `The branch ${branch} has a commit that is not from briff-fix. Delete the branch to go on.`,
       "",
       open ?? null
     );
   const refused = new Set(
-    (await github.pulls("closed", BRANCH, options.base))
+    (await github.pulls("closed", branch, options.base))
       .filter((p) => p.merged_at === null)
       .flatMap((p) => markedKeys(p.body) ?? [])
   );
 
-  const { projects, manual, files, old } = await updateProjects(workspace, plan, refused, now);
-  const notes = old.map(
-    (path) => `\n\n\`${path}\` was written by npm 6 or older; npm 7 or newer can update it.`
+  const { projects, manual, files, old, unknown } = await updateProjects(
+    workspace,
+    plan,
+    refused,
+    options.kind,
+    now
   );
+  const notes = [
+    ...old.map(
+      (path) => `\n\n\`${path}\` was written by npm 6 or older; npm 7 or newer can update it.`
+    ),
+    ...(unknown.length > 0
+      ? [
+          `\n\nThe registry did not say which versions of these exist, or since when: ${unknown.map((n) => `\`${n}\``).join(", ")}.`,
+        ]
+      : []),
+  ];
   const text = (rows?: number) =>
-    pullRequestBody(projects, manual, plan.otherPackages, rows) + notes.join("");
+    pullRequestBody(
+      projects,
+      manual,
+      options.kind === "security" ? plan.otherPackages : 0,
+      rows,
+      options.kind
+    ) + notes.join("");
   const waiting =
-    projects.some((p) => p.skipped.length + p.declined.length > 0) || manual.length > 0;
+    projects.some((p) => p.skipped.length + p.declined.length > 0) ||
+    manual.length > 0 ||
+    unknown.length > 0;
   const keys = keysOf(projects);
   const counted = `${keys.length} ${keys.length === 1 ? "update" : "updates"}`;
   const details = keys.length > 0 || waiting ? text(Infinity) : "";
@@ -162,6 +215,8 @@ export async function run(
     // An update that only failed this time still needs the pull request that has it.
     const proposed = markedKeys(open?.body) ?? [];
     const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
+    if (unknown.length > 0)
+      return say("The registry could not be asked; see below.", details, open ?? null);
     if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)
@@ -174,10 +229,10 @@ export async function run(
         details
       );
     // Without its marker, so closing it here is not taken for someone's "no".
-    await github.updatePull(open.number, { body: "These packages are no longer vulnerable here." });
+    await github.updatePull(open.number, { body: done });
     await github.comment(open.number, "Closed by briff-fix: nothing is left to update.");
     await github.updatePull(open.number, { state: "closed" });
-    await github.moveBranch(BRANCH, head, null);
+    await github.moveBranch(branch, head, null);
     return say(`Closed #${open.number}: nothing is left to update.`, details);
   }
 
@@ -193,12 +248,12 @@ export async function run(
     const commit = await github.createCommit(
       workspace.head,
       files,
-      `${options.title}\n\nSecurity updates found by Briff: ${keys.length}.\n\n${TRAILER}`
+      `${options.title}\n\n${subject}: ${keys.length}.\n\n${TRAILER}`
     );
-    await github.moveBranch(BRANCH, head, commit);
+    await github.moveBranch(branch, head, commit);
   }
   if (!open) {
-    const made = await github.openPull(options.title, body, BRANCH, options.base);
+    const made = await github.openPull(options.title, body, branch, options.base);
     return say(`Opened #${made.number} with ${counted}.`, details, made);
   }
   if (open.body !== body) await github.updatePull(open.number, { body });

@@ -1,5 +1,5 @@
 name: briff-fix
-description: Opens one pull request with the npm security updates Briff found for this repository.
+description: Opens one pull request with the npm security updates Briff found for this repository, and one with routine updates if you ask for it.
 author: Metelabs
 branding:
   icon: shield
@@ -17,9 +17,11 @@ inputs:
   repo:
     description: The repository's name in Briff, when it is not the one on GitHub.
     default: ${{ github.repository }}
+  updates:
+    description: "security: packages with an open advisory. routine: newer releases of the packages your package.json names, in a pull request of their own."
+    default: security
   title:
-    description: Title of the pull request and its commit.
-    default: "fix(deps): update vulnerable packages"
+    description: Title of the pull request and its commit. By default "fix(deps)..." or, for routine updates, "chore(deps)...".
   dry-run:
     description: "true: only write what would change to the job summary."
     default: "false"

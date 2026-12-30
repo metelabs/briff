@@ -152,8 +152,8 @@ function openFixes(lock: Lock, before: Lock, fixes: readonly PlannedFix[]): Open
   });
 }
 
-/** Updates one package (all its planned versions) on top of the current files. */
-async function updatePackage(
+/** Updates packages (all planned versions of each) on top of the current files. */
+async function updatePackages(
   project: Project,
   fixes: readonly PlannedFix[]
 ): Promise<SkipReason | null> {
@@ -266,7 +266,9 @@ function movedPackages(before: Lock, after: Lock, fixed: ReadonlySet<string>): M
 export async function applyFixes(
   project: Project,
   planned: readonly PlannedFix[],
-  timeLeft: () => boolean = () => true
+  timeLeft: () => boolean = () => true,
+  /** Try all at once and split only what fails: fewer npm runs, and package families stay together. */
+  together = false
 ): Promise<UpdateResult> {
   const start = readLock(project);
   const present = planned.filter((fix) =>
@@ -277,16 +279,30 @@ export async function applyFixes(
     .map(manifestOf);
   const snapshot = () => new Map([LOCK, ...manifests].map((file) => [file, project.read(file)]));
 
-  const skipped: SkippedFix[] = [];
-  for (const name of new Set(present.map((f) => f.package))) {
-    const fixes = present.filter((f) => f.package === name);
+  /** What could not be updated; the files are as they were before for these. */
+  const attempt = async (names: readonly string[]): Promise<SkippedFix[]> => {
+    if (names.length === 0) return [];
+    const fixes = present.filter((f) => names.includes(f.package));
     const saved = snapshot();
     const reason: SkipReason | null = timeLeft()
-      ? await updatePackage(project, fixes)
+      ? await updatePackages(project, fixes)
       : { kind: "time" };
-    if (!reason) continue;
+    if (!reason) return [];
     for (const [file, text] of saved) if (project.read(file) !== text) project.write(file, text);
-    skipped.push(...fixes.map((fix) => ({ fix, reason })));
+    if (names.length === 1 || reason.kind === "time") return fixes.map((fix) => ({ fix, reason }));
+    const half = Math.ceil(names.length / 2);
+    return [...(await attempt(names.slice(0, half))), ...(await attempt(names.slice(half)))];
+  };
+
+  const names = [...new Set(present.map((f) => f.package))];
+  let skipped: SkippedFix[] = [];
+  if (together) {
+    skipped = await attempt(names);
+    // One may have waited for another that was updated after it, or two for each other.
+    const left = [...new Set(skipped.map((s) => s.fix.package))];
+    if (left.length > 0 && left.length < names.length) skipped = await attempt(left);
+  } else {
+    for (const name of names) skipped.push(...(await attempt([name])));
   }
 
   // A later update may have closed what an earlier one could not, so the final file decides.

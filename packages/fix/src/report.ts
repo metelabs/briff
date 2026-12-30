@@ -1,7 +1,11 @@
 import { createHash } from "node:crypto";
 
 import type { ManualFix, PlanAdvisory, PlannedFix } from "./plan";
+import { MIN_AGE_DAYS } from "./routine";
 import type { SkipReason, UpdateResult } from "./update";
+
+/** `security`: what Briff has open advisories for. `routine`: newer releases of the project's own packages. */
+export type Kind = "security" | "routine";
 
 // The pull request's text (pure). Package names stay in backticks: a bare `@scope` would notify
 // the GitHub team of that name.
@@ -75,26 +79,30 @@ export function pullRequestBody(
   projects: readonly ProjectReport[],
   manual: readonly ManualFix[],
   otherPackages: number,
-  maxRows = MAX_ROWS
+  maxRows = MAX_ROWS,
+  kind: Kind = "security"
 ): string {
+  const security = kind === "security";
   const updates = projects.flatMap((p) =>
-    p.applied.map(
-      ({ fix, to }) =>
-        `| ${code(fix.package)}${where(p.dir)} | ${fix.installed} | ${to.join(", ") || "removed"} | ${why(fix.advisories)} |`
+    p.applied.map(({ fix, to }) =>
+      [
+        `| ${code(fix.package)}${where(p.dir)}`,
+        fix.installed,
+        to.join(", ") || "removed",
+        ...(security ? [why(fix.advisories)] : []),
+      ]
+        .join(" | ")
+        .concat(" |")
     )
   );
+  const line = (dir: string, fix: PlannedFix, text: string) =>
+    `- ${code(fix.package)} ${fix.installed}${where(dir)} ${security ? "needs" : "→"} ${fix.target}: ${text}.${security ? ` ${why(fix.advisories)}` : ""}`;
   const byHand = [
     ...projects.flatMap((p) =>
-      p.skipped.map(
-        ({ fix, reason }) =>
-          `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: ${reasonText(reason)}. ${why(fix.advisories)}`
-      )
+      p.skipped.map(({ fix, reason }) => line(p.dir, fix, reasonText(reason)))
     ),
     ...projects.flatMap((p) =>
-      p.declined.map(
-        (fix) =>
-          `- ${code(fix.package)} ${fix.installed}${where(p.dir)} needs ${fix.target}: its pull request was closed without merging. ${why(fix.advisories)}`
-      )
+      p.declined.map((fix) => line(p.dir, fix, "its pull request was closed without merging"))
     ),
     ...manual.map((m) =>
       m.reason === "malware"
@@ -117,10 +125,13 @@ export function pullRequestBody(
   return [
     ...(updates.length > 0
       ? [
-          "These packages have known vulnerabilities in the installed version. The new versions stay on the same release line.",
+          security
+            ? "These packages have known vulnerabilities in the installed version. The new versions stay on the same release line."
+            : `Newer releases of the packages this project asks for, on the same release line and at least ${MIN_AGE_DAYS} days old. Packages with a known vulnerability get a pull request of their own.`,
           "",
-          "| Package | From | To | Why |",
-          "| --- | --- | --- | --- |",
+          ...(security
+            ? ["| Package | From | To | Why |", "| --- | --- | --- | --- |"]
+            : ["| Package | From | To |", "| --- | --- | --- |"]),
           ...listed(updates),
         ]
       : ["Nothing could be updated automatically."]),
