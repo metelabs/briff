@@ -3,8 +3,9 @@ import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { GitHub } from "./github";
-import { npmUpdate } from "./npm";
+import { npmReleases, npmUpdate } from "./npm";
 import { parsePlan, type FixPlan } from "./plan";
+import type { Kind } from "./report";
 import { run, type Workspace } from "./run";
 
 const input = (name: string): string => (process.env[`INPUT_${name.toUpperCase()}`] ?? "").trim();
@@ -64,9 +65,17 @@ function defaultBranch(): string {
   return name;
 }
 
+const TITLES: Record<Kind, string> = {
+  security: "fix(deps): update vulnerable packages",
+  routine: "chore(deps): update packages",
+};
+
 async function main(): Promise<void> {
   const token = input("briff-token");
   if (!token) throw new Error("briff-token is empty. Is the secret set for this repository?");
+  const kind = input("updates") || "security";
+  if (kind !== "security" && kind !== "routine")
+    throw new Error(`updates must be "security" or "routine", not "${kind}".`);
   const base = defaultBranch();
   const root = process.env.GITHUB_WORKSPACE ?? process.cwd();
   let head: string;
@@ -84,7 +93,8 @@ async function main(): Promise<void> {
     files: git(root, "ls-files", "-z").split("\0").filter(Boolean),
     read: (file) => readFileSync(path.join(root, file), "utf8"),
     write: (file, text) => writeFileSync(path.join(root, file), text),
-    npmUpdate: (dir, names) => npmUpdate(path.join(root, dir), names),
+    npmUpdate: (dir, names, before) => npmUpdate(path.join(root, dir), names, before),
+    releases: (dir, name) => npmReleases(path.join(root, dir), name),
   };
   const outcome = await run(
     plan,
@@ -97,7 +107,8 @@ async function main(): Promise<void> {
     ),
     {
       base,
-      title: input("title").replace(/\s+/g, " ") || "fix(deps): update vulnerable packages",
+      kind,
+      title: input("title").replace(/\s+/g, " ") || TITLES[kind],
       dryRun: input("dry-run") === "true",
     }
   );

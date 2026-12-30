@@ -365,3 +365,46 @@ describe("package.json", () => {
     expect(replaceSpec(text, "optionalDependencies", "a.b", "1.0.0", "1.0.1")).toBeNull();
   });
 });
+
+describe("applyFixes with everything at once", () => {
+  /** `core` and `dom` only work at the same version; `bad` always fails. */
+  const family = () =>
+    project(
+      {
+        "": { dependencies: { bad: "^1.0.0", core: "^1.0.0", dom: "^1.0.0", zed: "^1.0.0" } },
+        "node_modules/bad": { version: "1.0.0" },
+        "node_modules/core": { version: "1.0.0" },
+        "node_modules/dom": { version: "1.0.0", peerDependencies: { core: "1.0.0" } },
+        "node_modules/zed": { version: "1.0.0" },
+      },
+      (packages, names) => {
+        if (names.includes("bad")) throw new Error("no such release");
+        for (const name of names) packages[`node_modules/${name}`].version = "1.1.0";
+        if (names.includes("dom"))
+          packages["node_modules/dom"].peerDependencies = { core: "1.1.0" };
+      }
+    );
+  const all = ["bad", "core", "dom", "zed"].map((n) => fix(n, "1.0.0", "1.1.0"));
+
+  it("needs one npm run when nothing fails", async () => {
+    const { project: p, calls } = family();
+    const res = await applyFixes(p, all.slice(1), undefined, true);
+    expect(res.applied.map((a) => a.fix.package)).toEqual(["core", "dom", "zed"]);
+    expect(calls).toHaveLength(1);
+  });
+
+  it("leaves out only what fails, and tries packages that need each other together", async () => {
+    // Split into [bad, core] and [dom, zed]: neither half can work alone.
+    const { project: p } = family();
+    const res = await applyFixes(p, all, undefined, true);
+    expect(res.applied.map((a) => a.fix.package)).toEqual(["core", "dom", "zed"]);
+    expect(res.skipped.map((s) => s.fix.package)).toEqual(["bad"]);
+  });
+
+  it("brings them together again when no part worked at first", async () => {
+    const { project: p } = family();
+    const res = await applyFixes(p, all.slice(0, 3), undefined, true);
+    expect(res.applied.map((a) => a.fix.package)).toEqual(["core", "dom"]);
+    expect(res.skipped.map((s) => s.fix.package)).toEqual(["bad"]);
+  });
+});

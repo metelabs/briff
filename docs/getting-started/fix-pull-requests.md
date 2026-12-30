@@ -54,13 +54,57 @@ You need a repo that Briff scans and that is in a stream, with a `package-lock.j
 
 - **One pull request per repo**, on the branch `briff/security-updates`. A new advisory is added to it; when nothing is
   left to update, briff-fix closes it.
-- **Only security updates**, those known to be used in attacks first. It is not a tool for routine updates.
+- **Security updates**, those known to be used in attacks first. [Routine updates](#routine-updates) are a second pull
+  request, if you want it.
 - **Never a new major version.** The versions follow the rules on the [Alerts page](alerts.md#the-alerts-page). What has no
   fix on the installed release line is listed under "Not in this pull request" with the reason.
 - **Transitive packages too**, as far as the packages that need them allow it. When one of those pins the
   vulnerable version, it is updated as well, within the versions your project accepts. The pull request lists every
   package that moved.
 - **Backlog marked as reviewed** is left out.
+
+## Routine updates
+
+With `updates: routine`, briff-fix keeps a second pull request, on the branch `briff/routine-updates`, with newer releases
+of the packages your `package.json` names. Once a week is enough; add `.github/workflows/briff-updates.yml`:
+
+```yaml
+name: briff-updates
+on:
+  schedule:
+    - cron: "17 5 * * 1"
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: briff-updates
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: metelabs/briff/packages/fix@fix-v1
+        with:
+          briff-token: ${{ secrets.BRIFF_FIX_TOKEN }}
+          updates: routine
+```
+
+- **The same release line only**, as with security updates: 4.2 to 4.9, never 4 to 5.
+- **At least 7 days old.** A release someone smuggled malware into is mostly found within days, so npm takes nothing newer,
+  for the packages that move along either.
+- **All in one pull request.** What fails is left out and listed with the reason; the rest still goes in.
+- **Not for a package with an open advisory**: that one belongs to the security pull request, which never waits 7 days. It can
+  still move along here when a package that needs it is updated.
+- A range you wrote to hold a package back (`<1.5`) is respected.
+
+The two pull requests both change `package-lock.json`. After you merge one, GitHub may show a conflict on the other; the next
+run rebuilds it, or start it yourself with **Run workflow**.
 
 ## What it does not do
 
@@ -69,6 +113,7 @@ You need a repo that Briff scans and that is in a stream, with a `package-lock.j
   the old version.
 - It leaves the branch alone once someone else has committed to it.
 - Close the pull request, and the same updates are not proposed again. Another update opens a new one.
+- It does not update the actions your workflows use: GitHub does not let a workflow change workflow files with its own token.
 - It does not support yarn, pnpm or other ecosystems yet; their fixes stay on Alerts.
 
 ## Checks do not start

@@ -62,7 +62,7 @@ export function resolveFrom(lock: Lock, from: string, folder: string): string | 
   }
 }
 
-const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
+export const SECTIONS = ["dependencies", "devDependencies", "optionalDependencies"] as const;
 export type Section = (typeof SECTIONS)[number];
 const INSTALLED_SECTIONS = ["dependencies", "optionalDependencies", "peerDependencies"] as const;
 
