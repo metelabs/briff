@@ -12,9 +12,9 @@ on:
       - package.json
       - package-lock.json
   # A PR changing only package.json/package-lock.json (a dependency bump) skips the PR run
-  # above, so Dependabot's branches are checked when they are pushed, and main after the merge.
+  # above, so briff-fix.yml starts this workflow for its branches, and main is checked after the merge.
   push:
-    branches: [main, "dependabot/**"]
+    branches: [main]
     paths:
       - package.json
       - package-lock.json

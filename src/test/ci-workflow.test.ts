@@ -37,9 +37,7 @@ function pullRequestRuns(files: readonly string[]): boolean {
 /** A push runs when it targets a listed branch and changes a listed path. */
 function pushRuns(branch: string, files: readonly string[]): boolean {
   const push = triggers.push;
-  const listed = push?.branches?.some((b) =>
-    b.endsWith("/**") ? branch.startsWith(b.slice(0, -2)) : b === branch
-  );
+  const listed = push?.branches?.some((b) => b === branch);
   if (!push || !listed) return false;
   return files.some((f) => push.paths?.includes(f) ?? true);
 }
@@ -64,9 +62,11 @@ describe("CI workflow triggers", () => {
     expect(pullRequestRuns([".github/workflows/ci.yml"])).toBe(true);
   });
 
-  it("checks a dependency-only change on Dependabot's branch and on main after the merge", () => {
+  it("checks a dependency-only change on briff-fix's branches and on main after the merge", () => {
     expect(pullRequestRuns(["package.json", "package-lock.json"])).toBe(false);
-    expect(pushRuns("dependabot/npm_and_yarn/minor-1", ["package-lock.json"])).toBe(true);
+    const updates = readFileSync(join(ROOT, ".github/workflows/briff-fix.yml"), "utf8");
+    expect(updates).toContain("for branch in briff/security-updates briff/routine-updates;");
+    expect(updates).toContain('gh workflow run ci.yml --ref "$branch"');
     expect(pushRuns("main", ["package.json", "package-lock.json"])).toBe(true);
     expect(pushRuns("main", ["package-lock.json"])).toBe(true);
     expect(pushRuns("main", ["src/app/page.tsx"])).toBe(false);
