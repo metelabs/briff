@@ -87,9 +87,11 @@ async function updateProjects(
   files: FileChange[];
   old: string[];
   unknown: string[];
+  outage: boolean;
 }> {
   const before = kind === "routine" ? releasedBefore(now()) : undefined;
   const unknown = new Set<string>();
+  let outage = false;
   const until = now() + UPDATE_MS;
   const touched = new Map<string, string>();
   const read = (path: string) => workspace.read(path);
@@ -122,6 +124,7 @@ async function updateProjects(
       const found = await routineUpdates(lock, plan, (n) => workspace.releases(dir, n), before);
       planned = found.updates;
       for (const name of found.unknown) unknown.add(name);
+      outage ||= found.outage;
     }
     const declined = planned.filter(
       (fix) =>
@@ -139,7 +142,7 @@ async function updateProjects(
     const text = read(path);
     return text === before ? [] : [{ path, text }];
   });
-  return { projects, manual: [...manual], files, old, unknown: [...unknown] };
+  return { projects, manual: [...manual], files, old, unknown: [...unknown], outage };
 }
 
 export async function run(
@@ -176,7 +179,7 @@ export async function run(
       .flatMap((p) => markedKeys(p.body) ?? [])
   );
 
-  const { projects, manual, files, old, unknown } = await updateProjects(
+  const { projects, manual, files, old, unknown, outage } = await updateProjects(
     workspace,
     plan,
     refused,
@@ -211,12 +214,18 @@ export async function run(
   if (options.dryRun)
     return say(`Dry run: ${counted} would be proposed. Nothing was changed.`, details);
 
+  // Its updates of the packages that could not be looked up would be lost.
+  if (open && outage)
+    return say(
+      `The registry did not answer for every package, so #${open.number} is left as it is.`,
+      details,
+      open
+    );
+
   if (keys.length === 0 || files.length === 0) {
     // An update that only failed this time still needs the pull request that has it.
     const proposed = markedKeys(open?.body) ?? [];
     const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
-    if (unknown.length > 0)
-      return say("The registry could not be asked; see below.", details, open ?? null);
     if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)

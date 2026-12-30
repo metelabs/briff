@@ -36,8 +36,13 @@ export function parseReleases(value: unknown): Releases | null {
   };
 }
 
-/** The newest release on the installed line that is old enough; null when there is none above it. */
-export function newestOnLine(installed: string, releases: Releases, before: Date): string | null {
+/** The newest release on the installed line that is old enough and allowed; null when there is none above it. */
+export function newestOnLine(
+  installed: string,
+  releases: Releases,
+  before: Date,
+  allowed: (version: string) => boolean = () => true
+): string | null {
   const line = lineOf(installed);
   const { latest } = releases;
   const found = releases.versions.filter(
@@ -48,7 +53,8 @@ export function newestOnLine(installed: string, releases: Releases, before: Date
       semver.gt(v, installed) &&
       Date.parse(releases.time[v] ?? "") <= before.getTime() &&
       // Published but not yet what `npm install` gives: a staged release.
-      !(latest && lineOf(latest) === line && semver.gt(v, latest))
+      !(latest && lineOf(latest) === line && semver.gt(v, latest)) &&
+      allowed(v)
   );
   return found.sort(semver.rcompare)[0] ?? null;
 }
@@ -92,7 +98,13 @@ export async function routineUpdates(
   plan: Pick<FixPlan, "fixes" | "manual">,
   releasesOf: (name: string) => Promise<Releases | null>,
   before: Date
-): Promise<{ updates: PlannedFix[]; unknown: string[] }> {
+): Promise<{
+  updates: PlannedFix[];
+  /** Packages the registry told nothing useful about. */
+  unknown: string[];
+  /** For one of them only because it did not answer now. */
+  outage: boolean;
+}> {
   const vulnerable = new Set(
     [...plan.fixes, ...plan.manual]
       .filter((f) => installsOf(lock, f.package).some((i) => i.version === f.installed))
@@ -103,13 +115,19 @@ export async function routineUpdates(
     .sort((a, b) => a.package.localeCompare(b.package) || semver.compare(a.installed, b.installed));
   const updates: PlannedFix[] = [];
   const unknown = new Set<string>();
+  let outage = false;
   const next = async (candidates: Candidate[]): Promise<void> => {
     for (let c = candidates.shift(); c; c = candidates.shift()) {
-      const releases = await releasesOf(c.package).catch(() => null);
+      const releases = await releasesOf(c.package).catch((err: unknown) => {
+        // No such package or no access stays that way; anything else may work in the next run.
+        if (!/\bE40[134]\b/.test(String(err))) outage = true;
+        return null;
+      });
       if (!releases) unknown.add(c.package);
-      const target = releases && newestOnLine(c.installed, releases, before);
       // A range like `<1.5` was written to keep the package there.
-      if (!target || !c.specs.every((s) => accepts(s, target) || raisedSpec(s, target))) continue;
+      const allowed = (v: string) => c.specs.every((s) => accepts(s, v) || raisedSpec(s, v));
+      const target = releases && newestOnLine(c.installed, releases, before, allowed);
+      if (!target) continue;
       updates.push({ package: c.package, installed: c.installed, target, advisories: [] });
     }
   };
@@ -117,5 +135,9 @@ export async function routineUpdates(
   await Promise.all(Array.from({ length: PARALLEL }, () => next(queue)));
   const order = new Map(waiting.map((c, i) => [`${c.package}\0${c.installed}`, i]));
   const place = (u: PlannedFix) => order.get(`${u.package}\0${u.installed}`) ?? 0;
-  return { updates: updates.sort((a, b) => place(a) - place(b)), unknown: [...unknown].sort() };
+  return {
+    updates: updates.sort((a, b) => place(a) - place(b)),
+    unknown: [...unknown].sort(),
+    outage,
+  };
 }

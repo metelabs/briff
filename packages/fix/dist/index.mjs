@@ -2575,12 +2575,12 @@ function parseReleases(value) {
     latest: typeof latest === "string" ? import_semver4.default.valid(latest) : null
   };
 }
-function newestOnLine(installed, releases, before) {
+function newestOnLine(installed, releases, before, allowed = () => true) {
   const line = lineOf(installed);
   const { latest } = releases;
   const found = releases.versions.filter(
     (v) => import_semver4.default.valid(v) === v && import_semver4.default.prerelease(v) === null && lineOf(v) === line && import_semver4.default.gt(v, installed) && Date.parse(releases.time[v] ?? "") <= before.getTime() && // Published but not yet what `npm install` gives: a staged release.
-    !(latest && lineOf(latest) === line && import_semver4.default.gt(v, latest))
+    !(latest && lineOf(latest) === line && import_semver4.default.gt(v, latest)) && allowed(v)
   );
   return found.sort(import_semver4.default.rcompare)[0] ?? null;
 }
@@ -2611,12 +2611,17 @@ async function routineUpdates(lock, plan, releasesOf, before) {
   const waiting = directInstalls(lock).filter((c) => !vulnerable.has(c.package)).sort((a, b) => a.package.localeCompare(b.package) || import_semver4.default.compare(a.installed, b.installed));
   const updates = [];
   const unknown = /* @__PURE__ */ new Set();
+  let outage = false;
   const next = async (candidates) => {
     for (let c = candidates.shift(); c; c = candidates.shift()) {
-      const releases = await releasesOf(c.package).catch(() => null);
+      const releases = await releasesOf(c.package).catch((err) => {
+        if (!/\bE40[134]\b/.test(String(err))) outage = true;
+        return null;
+      });
       if (!releases) unknown.add(c.package);
-      const target = releases && newestOnLine(c.installed, releases, before);
-      if (!target || !c.specs.every((s) => accepts(s, target) || raisedSpec(s, target))) continue;
+      const allowed = (v) => c.specs.every((s) => accepts(s, v) || raisedSpec(s, v));
+      const target = releases && newestOnLine(c.installed, releases, before, allowed);
+      if (!target) continue;
       updates.push({ package: c.package, installed: c.installed, target, advisories: [] });
     }
   };
@@ -2624,7 +2629,11 @@ async function routineUpdates(lock, plan, releasesOf, before) {
   await Promise.all(Array.from({ length: PARALLEL }, () => next(queue)));
   const order = new Map(waiting.map((c, i) => [`${c.package}\0${c.installed}`, i]));
   const place = (u) => order.get(`${u.package}\0${u.installed}`) ?? 0;
-  return { updates: updates.sort((a, b) => place(a) - place(b)), unknown: [...unknown].sort() };
+  return {
+    updates: updates.sort((a, b) => place(a) - place(b)),
+    unknown: [...unknown].sort(),
+    outage
+  };
 }
 
 // packages/fix/src/npm.ts
@@ -3008,6 +3017,7 @@ var blobSha = (text) => {
 async function updateProjects(workspace, plan, refused, kind, now) {
   const before = kind === "routine" ? releasedBefore(now()) : void 0;
   const unknown = /* @__PURE__ */ new Set();
+  let outage = false;
   const until = now() + UPDATE_MS;
   const touched = /* @__PURE__ */ new Map();
   const read = (path2) => workspace.read(path2);
@@ -3040,6 +3050,7 @@ async function updateProjects(workspace, plan, refused, kind, now) {
       const found = await routineUpdates(lock, plan, (n) => workspace.releases(dir, n), before);
       planned = found.updates;
       for (const name of found.unknown) unknown.add(name);
+      outage ||= found.outage;
     }
     const declined = planned.filter(
       (fix) => refused.has(fixKey(dir, fix)) && installsOf(lock, fix.package).some((i) => i.version === fix.installed)
@@ -3055,7 +3066,7 @@ async function updateProjects(workspace, plan, refused, kind, now) {
     const text = read(path2);
     return text === before2 ? [] : [{ path: path2, text }];
   });
-  return { projects, manual: [...manual], files, old, unknown: [...unknown] };
+  return { projects, manual: [...manual], files, old, unknown: [...unknown], outage };
 }
 async function run(plan, workspace, github, options, now = Date.now) {
   const say = (message, details2 = "", pullRequest = null) => ({
@@ -3079,7 +3090,7 @@ async function run(plan, workspace, github, options, now = Date.now) {
   const refused = new Set(
     (await github.pulls("closed", branch, options.base)).filter((p) => p.merged_at === null).flatMap((p) => markedKeys(p.body) ?? [])
   );
-  const { projects, manual, files, old, unknown } = await updateProjects(
+  const { projects, manual, files, old, unknown, outage } = await updateProjects(
     workspace,
     plan,
     refused,
@@ -3111,11 +3122,15 @@ The registry did not say which versions of these exist, or since when: ${unknown
   const details = keys.length > 0 || waiting ? text(Infinity) : "";
   if (options.dryRun)
     return say(`Dry run: ${counted} would be proposed. Nothing was changed.`, details);
+  if (open && outage)
+    return say(
+      `The registry did not answer for every package, so #${open.number} is left as it is.`,
+      details,
+      open
+    );
   if (keys.length === 0 || files.length === 0) {
     const proposed = markedKeys(open?.body) ?? [];
     const failed = projects.flatMap((p) => p.skipped.map((s) => fixKey(p.dir, s.fix)));
-    if (unknown.length > 0)
-      return say("The registry could not be asked; see below.", details, open ?? null);
     if (open ? failed.some((key) => proposed.includes(key)) : failed.length > 0)
       return say("No update could be made; see the reasons below.", details, open ?? null);
     if (!open)

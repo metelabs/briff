@@ -73,6 +73,13 @@ describe("routineUpdates", () => {
     expect(directInstalls(lock).map((c) => c.package)).toEqual(["a", "capped", "real", "pinned"]);
   });
 
+  it("goes as far as a range that keeps a package back allows", async () => {
+    const more = async () =>
+      releases({ "1.0.0": "2026-01-01", "1.0.7": "2026-01-02", "1.2.0": "2026-02-01" });
+    const { updates } = await routineUpdates(lock, none, more, BEFORE);
+    expect(updates.find((u) => u.package === "capped")?.target).toBe("1.0.7");
+  });
+
   it("respects a range that keeps a package back", async () => {
     const { updates } = await routineUpdates(lock, none, newer, BEFORE);
     expect(updates.map((u) => [u.package, u.target])).toEqual([
@@ -93,6 +100,9 @@ describe("routineUpdates", () => {
     const some = async (name: string) => (name === "a" ? null : newer());
     const { updates, unknown } = await routineUpdates(lock, none, some, BEFORE);
     expect(unknown).toEqual(["a"]);
+    const fails = (message: string) => async () => Promise.reject(new Error(message));
+    expect((await routineUpdates(lock, none, fails("code E404"), BEFORE)).outage).toBe(false);
+    expect((await routineUpdates(lock, none, fails("ETIMEDOUT"), BEFORE)).outage).toBe(true);
     expect(updates.map((u) => u.package)).toEqual(["pinned", "real"]);
   });
 });

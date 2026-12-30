@@ -315,7 +315,7 @@ describe("run", () => {
     await gh.go(NONE, workspace(), "routine");
     const silent = { ...workspace(), releases: async () => Promise.reject(new Error("down")) };
     const res = await gh.go(NONE, silent, "routine");
-    expect(res.message).toContain("could not be asked");
+    expect(res.message).toContain("did not answer for every package");
     expect(res.details).toContain("`@acme/left`");
     expect(gh.writes).toEqual([]);
   });
