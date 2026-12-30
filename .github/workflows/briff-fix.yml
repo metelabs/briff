@@ -1,0 +1,77 @@
+name: briff-fix
+
+# Briff's own dependency updates, with the action from this repository: security updates every
+# day, routine ones on Mondays, each in one pull request. It never merges.
+# The versions of the actions in .github/workflows are raised by hand.
+on:
+  schedule:
+    - cron: "17 6 * * *"
+    - cron: "47 6 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency: briff-fix
+
+jobs:
+  security:
+    if: github.event.schedule != '47 6 * * 1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: ./packages/fix
+        with:
+          briff-token: ${{ secrets.BRIFF_FIX_TOKEN }}
+          repo: briff
+
+  routine:
+    if: github.event.schedule != '17 6 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: ./packages/fix
+        with:
+          briff-token: ${{ secrets.BRIFF_FIX_TOKEN }}
+          repo: briff
+          updates: routine
+
+  # GitHub starts no workflow for a branch pushed with the default token, except on request.
+  checks:
+    needs: [security, routine]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      contents: read
+      pull-requests: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start CI for update commits that have none
+        run: |
+          for branch in briff/security-updates briff/routine-updates; do
+            sha=$(gh pr list --head "$branch" --state open --json headRefOid --jq '.[0].headRefOid // ""')
+            [ -n "$sha" ] || continue
+            runs=$(gh run list --workflow ci.yml --commit "$sha" --json databaseId --jq length)
+            [ "$runs" -gt 0 ] || gh workflow run ci.yml --ref "$branch"
+          done

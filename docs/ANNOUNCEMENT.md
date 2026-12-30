@@ -177,8 +177,9 @@ N days, that a floating tag already points to the fix and only needs a rebuild, 
 vendor announced a security release before the advisory exists (the PHP2Shell replay shows an
 email 28 minutes after php.net's advance notice). Fix commands stay on the release line you
 run, so it never tells you to jump a major to silence an alert. If you want the pull request too,
-briff-fix is a GitHub Action that runs in your own CI and opens one per repo, for npm security
-fixes only.
+briff-fix is a GitHub Action that runs in your own CI and opens one per repo with the npm security
+fixes, and a second one with routine updates if you ask for it. It does not raise majors, Docker
+images or the versions of GitHub Actions.
 ```
 
 Sources for the comparison, read again before posting:
